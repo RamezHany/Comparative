@@ -5,15 +5,18 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app.benchmarks.advisor import build_report, load_latest_results
 from app.benchmarks.exporter import export_leaderboard_csv, export_run_csv
 from app.benchmarks.runner import RunConflictError, benchmark_runner
 from app.benchmarks.suites import suite_summaries
+from app.config import settings
 from app.db import db
 from app.schemas import (
+    AuthStatusResponse,
+    BenchmarkActiveRunResponse,
     BenchmarkCancelResponse,
     BenchmarkRunCreate,
     BenchmarkRunDetail,
@@ -22,8 +25,16 @@ from app.schemas import (
     HealthResponse,
     LeaderboardResponse,
     LifecycleStatus,
+    LoginRequest,
+    LoginResponse,
     ModelActionRequest,
     ModelActionResponse,
+)
+from app.services.auth import (
+    authenticated_username,
+    create_token,
+    require_auth,
+    verify_credentials,
 )
 from app.services.discovery import discover_all_models
 from app.services.hardware import get_hardware_snapshot
@@ -57,13 +68,61 @@ async def health() -> HealthResponse:
     return HealthResponse()
 
 
-@router.get("/hardware/current")
+@router.get("/auth/me", response_model=AuthStatusResponse)
+async def auth_me(request: Request) -> AuthStatusResponse:
+    """Report the auth mode and whether the caller has a valid session."""
+    username = authenticated_username(request)
+    return AuthStatusResponse(
+        auth_enabled=settings.auth_enabled,
+        authenticated=username is not None or not settings.auth_enabled,
+        username=username,
+    )
+
+
+@router.post("/auth/login", response_model=LoginResponse)
+async def auth_login(request: LoginRequest, response: Response) -> LoginResponse:
+    """Verify credentials when required and issue a signed session cookie."""
+    if settings.auth_enabled:
+        if not verify_credentials(request.username, request.password):
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+        username = request.username
+    else:
+        username = settings.auth_username
+    token = create_token(username)
+    response.set_cookie(
+        settings.auth_cookie_name,
+        token,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        max_age=settings.auth_token_ttl_sec,
+    )
+    return LoginResponse(
+        auth_enabled=settings.auth_enabled,
+        authenticated=True,
+        username=username or None,
+        token=token,
+    )
+
+
+@router.post("/auth/logout", response_model=AuthStatusResponse)
+async def auth_logout(response: Response) -> AuthStatusResponse:
+    """Drop the session cookie and report a signed-out state."""
+    response.delete_cookie(settings.auth_cookie_name, path="/")
+    return AuthStatusResponse(
+        auth_enabled=settings.auth_enabled,
+        authenticated=False,
+        username=None,
+    )
+
+
+@router.get("/hardware/current", dependencies=[Depends(require_auth)])
 async def hardware_current() -> dict[str, Any]:
     """Return a live hardware snapshot."""
     return get_hardware_snapshot().model_dump()
 
 
-@router.get("/models")
+@router.get("/models", dependencies=[Depends(require_auth)])
 async def models(
     refresh: bool = False,
     include_embeddings: bool = False,
@@ -97,13 +156,21 @@ async def models(
     return {**payload, "lifecycle": lifecycle.model_dump()}
 
 
-@router.get("/lifecycle/status", response_model=LifecycleStatus)
+@router.get(
+    "/lifecycle/status",
+    response_model=LifecycleStatus,
+    dependencies=[Depends(require_auth)],
+)
 async def lifecycle_status() -> LifecycleStatus:
     """Report which models are currently loaded in each provider."""
     return await lifecycle_manager.get_loaded_models()
 
 
-@router.post("/models/load", response_model=ModelActionResponse)
+@router.post(
+    "/models/load",
+    response_model=ModelActionResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def load_model(request: ModelActionRequest) -> ModelActionResponse:
     """Unload all models, then load the requested one exclusively."""
     error: str | None = None
@@ -126,7 +193,11 @@ async def load_model(request: ModelActionRequest) -> ModelActionResponse:
     )
 
 
-@router.post("/models/unload", response_model=ModelActionResponse)
+@router.post(
+    "/models/unload",
+    response_model=ModelActionResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def unload_model(request: ModelActionRequest) -> ModelActionResponse:
     """Unload one specific model from its provider."""
     error: str | None = None
@@ -145,7 +216,11 @@ async def unload_model(request: ModelActionRequest) -> ModelActionResponse:
     )
 
 
-@router.post("/models/unload-all", response_model=ModelActionResponse)
+@router.post(
+    "/models/unload-all",
+    response_model=ModelActionResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def unload_all_models() -> ModelActionResponse:
     """Release every loaded model from both providers."""
     error: str | None = None
@@ -168,7 +243,11 @@ async def _leaderboard() -> dict[str, Any]:
     return build_report(results)
 
 
-@router.get("/benchmarks/suites", response_model=BenchmarkSuiteListResponse)
+@router.get(
+    "/benchmarks/suites",
+    response_model=BenchmarkSuiteListResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def benchmark_suites() -> BenchmarkSuiteListResponse:
     """List the fixed suites and tasks used for every model."""
     suites = suite_summaries()
@@ -179,7 +258,10 @@ async def benchmark_suites() -> BenchmarkSuiteListResponse:
 
 
 @router.post(
-    "/benchmarks/runs", response_model=BenchmarkRunSummary, status_code=201
+    "/benchmarks/runs",
+    response_model=BenchmarkRunSummary,
+    status_code=201,
+    dependencies=[Depends(require_auth)],
 )
 async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSummary:
     """Start a sequential benchmark run in the background."""
@@ -194,14 +276,32 @@ async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSumma
     return BenchmarkRunSummary(**created)
 
 
-@router.get("/benchmarks/runs", response_model=list[BenchmarkRunSummary])
+@router.get(
+    "/benchmarks/runs",
+    response_model=list[BenchmarkRunSummary],
+    dependencies=[Depends(require_auth)],
+)
 async def list_benchmark_runs(limit: int = 100) -> list[BenchmarkRunSummary]:
     """Return the most recent benchmark runs."""
     rows = await benchmark_runner.list_runs(limit)
     return [BenchmarkRunSummary.from_row(row) for row in rows]
 
 
-@router.get("/benchmarks/runs/{run_id}", response_model=BenchmarkRunDetail)
+@router.get(
+    "/benchmarks/runs/active",
+    response_model=BenchmarkActiveRunResponse,
+    dependencies=[Depends(require_auth)],
+)
+async def active_benchmark_run() -> BenchmarkActiveRunResponse:
+    """Return the active run and its events so a reopened tab can reconnect."""
+    return BenchmarkActiveRunResponse(**await benchmark_runner.get_active_run_state())
+
+
+@router.get(
+    "/benchmarks/runs/{run_id}",
+    response_model=BenchmarkRunDetail,
+    dependencies=[Depends(require_auth)],
+)
 async def get_benchmark_run(run_id: str) -> BenchmarkRunDetail:
     """Return one run together with its task results."""
     row = await benchmark_runner.get_run(run_id)
@@ -215,7 +315,9 @@ async def get_benchmark_run(run_id: str) -> BenchmarkRunDetail:
     )
 
 
-@router.get("/benchmarks/runs/{run_id}/stream")
+@router.get(
+    "/benchmarks/runs/{run_id}/stream", dependencies=[Depends(require_auth)]
+)
 async def stream_benchmark_run(run_id: str) -> StreamingResponse:
     """Stream live benchmark progress as Server-Sent Events."""
     if await benchmark_runner.get_run(run_id) is None:
@@ -228,7 +330,9 @@ async def stream_benchmark_run(run_id: str) -> StreamingResponse:
 
 
 @router.post(
-    "/benchmarks/runs/{run_id}/cancel", response_model=BenchmarkCancelResponse
+    "/benchmarks/runs/{run_id}/cancel",
+    response_model=BenchmarkCancelResponse,
+    dependencies=[Depends(require_auth)],
 )
 async def cancel_benchmark_run(run_id: str) -> BenchmarkCancelResponse:
     """Request clean cooperative cancellation of an active run."""
@@ -245,7 +349,11 @@ async def cancel_benchmark_run(run_id: str) -> BenchmarkCancelResponse:
     )
 
 
-@router.get("/benchmarks/runs/{run_id}/export.csv", response_class=PlainTextResponse)
+@router.get(
+    "/benchmarks/runs/{run_id}/export.csv",
+    response_class=PlainTextResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def export_benchmark_run_csv(run_id: str) -> PlainTextResponse:
     """Export one run's task results as UTF-8 CSV."""
     run = await benchmark_runner.get_run(run_id)
@@ -263,14 +371,20 @@ async def export_benchmark_run_csv(run_id: str) -> PlainTextResponse:
     )
 
 
-@router.get("/benchmarks/leaderboard", response_model=LeaderboardResponse)
+@router.get(
+    "/benchmarks/leaderboard",
+    response_model=LeaderboardResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def benchmark_leaderboard() -> LeaderboardResponse:
     """Return category winners and the 'When to Use Each Model' profiles."""
     return LeaderboardResponse(**await _leaderboard())
 
 
 @router.get(
-    "/benchmarks/leaderboard/export.csv", response_class=PlainTextResponse
+    "/benchmarks/leaderboard/export.csv",
+    response_class=PlainTextResponse,
+    dependencies=[Depends(require_auth)],
 )
 async def export_leaderboard_csv_endpoint() -> PlainTextResponse:
     """Export the global leaderboard comparison as UTF-8 CSV."""

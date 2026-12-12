@@ -7,15 +7,22 @@ import json
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
+from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
 from app.benchmarks.suites import SUITES, BenchmarkTask, select_tasks
 from app.db import Database, db
-from app.schemas import DiscoveredModel
+from app.schemas import (
+    BenchmarkRunDetail,
+    BenchmarkRunSummary,
+    DiscoveredModel,
+    LeaderboardResponse,
+)
 from app.services.discovery import discover_all_models
 from app.services.hardware import HardwareSampler
 from app.services.inference import InferenceClient, InferenceResult
@@ -163,11 +170,40 @@ class BenchmarkRunner:
             data=data,
         )
         self._history[run_id].append(record)
+        with suppress(Exception):
+            await self.database.insert_run_event(
+                run_id=run_id,
+                event=event,
+                timestamp=record.timestamp,
+                data_json=json.dumps(data, ensure_ascii=False),
+            )
         for queue in list(self._subscribers.get(run_id, ())):
             queue.put_nowait(record)
 
+    async def _hydrate_events(self, run_id: str) -> None:
+        """Restore an empty in-memory timeline from the persisted event log."""
+        if self._history.get(run_id):
+            return
+        with suppress(Exception):
+            rows = await self.database.get_run_events(run_id)
+            for row in rows:
+                data: Any = {}
+                with suppress(ValueError, TypeError):
+                    data = json.loads(row["data_json"])
+                if not isinstance(data, dict):
+                    data = {}
+                self._history[run_id].append(
+                    BenchmarkEvent(
+                        event=row["event"],
+                        run_id=run_id,
+                        timestamp=row["timestamp"],
+                        data=data,
+                    )
+                )
+
     async def subscribe(self, run_id: str) -> AsyncIterator[BenchmarkEvent]:
         """Yield past events first, then live events until the run terminates."""
+        await self._hydrate_events(run_id)
         queue: asyncio.Queue[BenchmarkEvent | None] = asyncio.Queue()
         self._subscribers[run_id].add(queue)
         try:
@@ -511,6 +547,40 @@ class BenchmarkRunner:
 
     async def get_task_results(self, run_id: str) -> list[dict[str, Any]]:
         return await self.database.get_run_task_results(run_id)
+
+    async def _run_detail(self, row: dict[str, Any]) -> BenchmarkRunDetail:
+        """Build the full detail payload for a stored run row."""
+        summary = BenchmarkRunSummary.from_row(row)
+        results = await self.database.get_run_task_results(summary.id)
+        return BenchmarkRunDetail(
+            **summary.model_dump(),
+            task_results=results,
+            report=LeaderboardResponse(**build_report(results)),
+        )
+
+    async def get_active_run_state(self) -> dict[str, Any]:
+        """Return the active run plus replayable events for a reconnecting tab."""
+        run_id = self._active_run_id
+        if run_id is None:
+            return {"active": False, "run": None, "events": []}
+        row = await self.database.get_run(run_id)
+        if row is None:
+            return {"active": False, "run": None, "events": []}
+        await self._hydrate_events(run_id)
+        events = [
+            {
+                "event": event.event,
+                "run_id": event.run_id,
+                "timestamp": event.timestamp,
+                "data": event.data,
+            }
+            for event in self._history.get(run_id, ())
+        ]
+        return {
+            "active": row["status"] == "running",
+            "run": await self._run_detail(row),
+            "events": events,
+        }
 
 
 benchmark_runner = BenchmarkRunner()

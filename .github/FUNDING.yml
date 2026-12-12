@@ -1,0 +1,14 @@
+# Funding configuration for GitHub's Sponsor button on the repository.
+# See https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+
+# Active: GitHub Sponsors for the project maintainer.
+github: [RamezHany]
+
+# Optional platforms. Uncomment a line and replace the placeholder value with
+# your own handle before enabling it. Contributors and maintainers can use
+# these to receive sponsorship for their work on this project.
+
+# buy_me_a_coffee: your-bmc-handle
+# ko_fi: your-kofi-handle
+# open_collective: your-collective
+# custom: ["https://example.com/sponsor"]

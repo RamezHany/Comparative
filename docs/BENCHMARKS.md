@@ -1,0 +1,157 @@
+# Benchmarks
+
+This document explains the four fixed suites, the eight tasks they contain, and the deterministic scoring used to compare models. Every model receives the same prompts, fixtures, tool definitions, and turn limits, so scores stay comparable from run to run.
+
+## Design principles
+
+- **Identical inputs**: prompts and fixtures are fixed in `backend/app/benchmarks/suites.py`. Task prompts ask for English answers.
+- **Deterministic environments**: tool tasks run against in-memory MCP sandboxes. No live website, analytics account, or external API is contacted.
+- **Grounded answers**: numeric claims are checked against the values the tools actually returned. Fabricated figures reduce the score.
+- **Bounded scores**: every evaluation returns a score from 0 to 100, rounded to two decimals. A score of 60 or above is a pass.
+- **Real execution**: the coding bugfix is scored by running the submitted Python in an isolated subprocess, not by string matching alone.
+
+Four suites, eight tasks:
+
+| Suite ID | Suite title | Tasks |
+| --- | --- | --- |
+| `seo_analytics_mcp` | Website Management, SEO & Google Analytics MCP | 3 |
+| `coding_engineering` | Coding, UI & Technical Planning | 3 |
+| `ideation` | Ideation & Product Strategy | 1 |
+| `multi_tool_orchestration` | Multi-Tool Calling & Orchestration | 1 |
+
+A run uses `full` mode for all discovered LLM models or `custom` mode for selected `model_ids` and `suite_ids`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle.
+
+## Suite 1: Website Management, SEO & Google Analytics MCP
+
+All three tasks share the `site_analytics` MCP environment. Tool findings are returned as structured JSON, and the evaluator checks both the tool trace and the final answer.
+
+### Task `seo_mcp_audit`
+
+Category `seo_mcp`. Required tools: `seo_get_page_audit`, `seo_get_keyword_rankings`, `seo_check_core_web_vitals`, `seo_update_meta_tags`. Up to 4 turns.
+
+The model audits `/pricing` and reports the title, meta description, H1 and H2 issues, canonical tag, broken links, and word count. It looks up the best target keyword for `example.com`, compares mobile and desktop LCP, INP, and CLS, then submits an optimized title of at most 60 characters and a meta description between 120 and 160 characters. The final answer must quote the submitted values and use only figures returned by the tools.
+
+Scoring checks:
+
+- Each required tool call: up to 20 points.
+- A valid meta update for `/pricing` (title length, description length, and `status: updated`): 25 points.
+- The sandbox state actually mutated to the submitted values: 10 points.
+- Expected figures present in the answer: up to 15 points.
+- Discussion of H1, canonical, broken links, Core Web Vitals, and meta: up to 15 points.
+- Explanation of at least 300 characters: 5 points.
+- Numeric grounding: up to 10 points.
+
+### Task `ga_mcp_monitoring`
+
+Category `analytics_mcp`. Required tools: `ga_get_traffic_overview`, `ga_get_landing_pages`, `ga_get_conversion_funnel`, `ga_compare_periods`. Up to 4 turns.
+
+The model diagnoses a conversion drop while traffic stayed steady. It calls the traffic overview and period comparison for `conversion_rate`, `sessions`, and `bounce_rate`, reads landing pages for both `last_30d` and `prev_30d`, and checks the conversion funnel for mobile and desktop. The diagnosis must cite sessions, users, bounce rate, and conversion rate for both periods; name the page and device with the regression; quote that funnel step and its drop-off; state the exact conversion rate change; and propose two fixes grounded in the figures.
+
+Scoring checks:
+
+- Each required tool call: up to 20 points.
+- Period-scoped overview and landing-page calls: up to 9 points.
+- Both funnel devices queried: up to 8 points.
+- Expected figures present, including traffic, conversion, mobile pricing, and funnel values: up to 24 points.
+- Diagnosis terms (mobile, pricing, checkout, conversion): up to 12 points.
+- Answer of at least 500 characters: 5 points.
+- Numeric grounding: up to 12 points.
+
+### Task `seo_article_writing`
+
+Category `content_seo`. Required tools: `seo_get_keyword_rankings` and `seo_get_internal_links`. Up to 2 turns.
+
+The model writes a publication-ready English article targeting "local llm benchmarking". It must first read keyword rankings and approved internal links, then produce a `META TITLE` line of at most 60 characters, a `META DESCRIPTION` line between 120 and 160 characters, exactly one H1 containing the keyword, at least three H2 headings, at least two markdown links using only approved URLs and anchors, at least 500 words, and a fenced `application/ld+json` FAQPage object with `@context: https://schema.org`, `@type: FAQPage`, and a `mainEntity` array of at least three questions with `name` and `acceptedAnswer.text`. Invented internal URLs are not accepted.
+
+Scoring checks:
+
+- Both required tool calls: up to 20 points.
+- Correct H1 with the target keyword: 5 points.
+- At least three H2 headings: 10 points.
+- Meta title length: 5 points; meta description length: 5 points.
+- Approved internal links used: up to 10 points.
+- Word count up to 500: 10 points.
+- Valid FAQPage JSON-LD: 25 points.
+- Numeric grounding: up to 10 points.
+
+## Suite 2: Coding, UI & Technical Planning
+
+These tasks require no tools. They test code repair, frontend implementation, and concrete system design.
+
+### Task `coding_bug_fix`
+
+Category `coding_bugfix`. Fixture: a `SlidingWindowRateLimiter` with real defects.
+
+The model receives a buggy Python module and returns one complete corrected module in a single `python` fenced code block. Required behavior:
+
+- The window is half-open. An event exactly at `now - window_seconds` has expired, so only timestamps strictly greater than the cutoff remain.
+- `allow(key, now)` returns `True` and records `now` only when fewer than `limit` events are in the window. At the limit it returns `False` and records nothing.
+- Both `allow` and `retry_after` prune expired events on every call so state cannot grow without bound.
+- `retry_after(key, now)` returns `0.0` below the limit, otherwise `window_seconds - (now - oldest)`, never negative.
+- The constructor still raises `ValueError` for non-positive `limit` or `window_seconds`, and the public API and `_events` attribute are preserved.
+
+Scoring checks:
+
+- A Python code block is required. No block scores 0.
+- Syntax error after parsing: 10 points. Valid syntax plus the expected class and methods: 20 points.
+- Public API present: 10 points.
+- Five behavioral checks run in a fresh temporary directory with `python -I` and a five second timeout: 70 points, 14 per check. The checks cover constructor validation, the basic limit, the half-open boundary, stale cleanup, and retry-after calculation.
+- A timeout or crash scores 0 for the subprocess portion. Prose inside the code block does not help, because the extracted module is executed directly.
+
+### Task `coding_ui_component`
+
+Category `coding_ui`.
+
+The model returns one `tsx` fenced block containing a complete `ModelComparisonCard` React, TypeScript, and Tailwind CSS component. It must declare typed props (`modelName`, `provider`, `score`, `tokensPerSec`, `isSelected`, `onSelect`), use a semantic `<button>` with `onClick` and `aria-pressed`, include at least two distinct `aria-*` attributes, use a responsive CSS grid with an `sm:` or `md:` breakpoint, apply dark slate or gray surface classes, show labeled metrics with units, and import only React.
+
+Scoring checks: code block present, typed props (10), required prop names (up to 12), component name (5), distinct ARIA attributes (up to 16), button (5), click handler (5), responsive classes (10), dark surface (10), metric labels (5), and self-contained imports (5).
+
+### Task `coding_architecture_plan`
+
+Category `planning`.
+
+The model writes a concrete English plan for adding scheduled recurring benchmarks and webhook alerts. It needs explicit sections for a SQLite schema with `CREATE TABLE` statements for schedules, runs, and webhook delivery attempts; REST endpoints with methods, paths, bodies, responses, and status codes for create, list, update, delete, and trigger-now; a background worker with polling, a SQLite lock or lease, queue ordering, and the strict sequential guarantee; an idempotency key with duplicate suppression; a retry policy with exact intervals, maximum attempts, and retryable failures; and edge cases including downtime, overlapping triggers, unload failures, unreachable webhooks, and clock changes. At least one SQL block and one JSON example are required.
+
+Scoring checks: six named sections (up to 48), `CREATE TABLE` present (10), a valid JSON block (10), numeric policy details (12), a statement of the sequential guarantee (5), and an answer of at least 1200 characters (5). Vague high-level prose is not sufficient.
+
+## Suite 3: Ideation & Product Strategy
+
+### Task `ideation_growth`
+
+Category `ideation`. No tools.
+
+The model produces exactly five distinct growth and product experiments for an open-source local AI developer tool. Each numbered item needs a `Name`, a `Hypothesis` with expected direction and magnitude, an `Implementation scope` naming files, surfaces, or channels plus estimated engineering days, a `Primary KPI` with baseline and target, and an `Impact vs effort` ranking from 1 to 5 with a one-line justification. The five ideas must use different acquisition, activation, or retention loops, total at least 400 words in English, and avoid repeated hypothesis wording.
+
+Scoring checks: numbered items (up to 20), the four labeled fields (up to 16), five distinct names (10), at least five distinctive numbers (10), word count up to 400 (10), rankings 1 through 5 present (10), and an engineering-day estimate (10).
+
+## Suite 4: Multi-Tool Calling & Orchestration
+
+### Task `multi_tool_chain`
+
+Category `multi_tool`. Tool environment `multi_tool`. Required tools: `crm_lookup_customer`, `billing_check_invoice`, `db_run_readonly_query`, `ga_query_funnel`, `calendar_schedule_review`, `slack_post_alert`. Up to 5 turns. The sandbox exposes ten tools in total; the other four are `seo_audit_page`, `cms_publish_post`, `email_send_campaign`, and `webhook_dispatch`.
+
+The model resolves a churn alert for account `ACC-1042` (Northwind Labs), invoice `INV-8821`. Mandatory steps: look up the customer and report status, MRR, health score, and renewal date; check the invoice amount and days overdue; query the database with a guessed table name, then read the schema hint from an error and self-correct to `accounts` or `subscriptions` without repeating the invalid table; identify the largest funnel drop-off for mobile; schedule a recovery review with an ISO datetime and at least one attendee; and post a grounded alert to `#revenue-alerts`. The final synthesis must quote exact values and describe how the tool error was recovered.
+
+Scoring checks:
+
+- Each required tool call: up to 30 points.
+- Correct CRM parameters and result: 5 points; correct invoice parameters and result: 5 points.
+- Error recovery after an invalid database query: 10 points, or 6 when a valid query occurs without the hint correction.
+- Calendar event scheduled with datetime and attendees: 8 points; Slack alert posted to the right channel: 4 points.
+- Expected figures in the answer: up to 20 points.
+- Synthesis terms (customer name, account ID, recovery, checkout): up to 8 points.
+- Numeric grounding: up to 10 points.
+
+## How scoring works
+
+All evaluators live in `backend/app/benchmarks/evaluator.py` and return an `Evaluation` with `score`, `max_score`, `passed`, and a detailed `breakdown`. The runner stores the breakdown and tool trace with each result, so a reviewer can see which criterion failed.
+
+A few shared mechanisms matter:
+
+- **Code blocks**: fenced blocks are extracted by language tag. The bugfix needs `python`, the UI task needs `tsx`, the JSON-LD task needs `application/ld+json`.
+- **Distinctive numbers**: a claim is a number with at least three characters or a decimal point. Commas and trailing zeros are normalized.
+- **Grounding ratio**: the evaluator collects numeric values from tool results and sandbox fixtures, including percentage and comma-formatted variants, and divides the number of grounded claims by all distinctive claims in the answer. An answer with no numeric claims scores zero on grounding.
+- **Pass threshold**: `score >= 60.0`. A failed inference can still produce a stored result with a zero score and an error, so runs remain auditable.
+- **Fallback scorer**: a newly added task without a dedicated evaluator gets a simple word-count score so the pipeline still produces bounded feedback.
+
+The "When to Use Each Model" advisor uses the newest result per model and task to name category winners and summarize each model's strengths and weaknesses. The leaderboard and both CSV exports use the same stored results. Changing a prompt or rubric changes the comparison baseline, so re-run all models after such a change and note it in your pull request.

@@ -66,6 +66,8 @@ TELEMETRY_COLUMNS = (
     "gpu_temp_c",
 )
 
+RUN_EVENT_COLUMNS = ("run_id", "event", "timestamp", "data_json")
+
 UPDATABLE_RUN_FIELDS = frozenset(RUN_COLUMNS) - {"id"}
 
 _CREATE_RUNS = """
@@ -131,9 +133,20 @@ CREATE TABLE IF NOT EXISTS telemetry_samples (
 )
 """
 
+_CREATE_RUN_EVENTS = """
+CREATE TABLE IF NOT EXISTS run_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    data_json TEXT NOT NULL
+)
+"""
+
 _CREATE_INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_task_results_run_id ON task_results(run_id)",
     "CREATE INDEX IF NOT EXISTS idx_telemetry_run_id ON telemetry_samples(run_id)",
+    "CREATE INDEX IF NOT EXISTS idx_run_events_run_id ON run_events(run_id)",
 )
 
 
@@ -156,6 +169,7 @@ class Database:
             await connection.execute(_CREATE_RUNS)
             await connection.execute(_CREATE_TASK_RESULTS)
             await connection.execute(_CREATE_TELEMETRY)
+            await connection.execute(_CREATE_RUN_EVENTS)
             for statement in _CREATE_INDEXES:
                 await connection.execute(statement)
             await connection.commit()
@@ -288,6 +302,48 @@ class Database:
             cursor = await connection.execute(query, parameters)
             rows = await cursor.fetchall()
             return [dict(row) for row in rows]
+
+    async def insert_run_event(
+        self, run_id: str, event: str, timestamp: str, data_json: str
+    ) -> int:
+        """Persist one progress event and return the generated row identifier."""
+        values = (run_id, event, timestamp, data_json)
+        placeholders = ", ".join("?" for _ in RUN_EVENT_COLUMNS)
+        async with self._connect() as connection:
+            cursor = await connection.execute(
+                f"INSERT INTO run_events ({', '.join(RUN_EVENT_COLUMNS)}) VALUES ({placeholders})",
+                values,
+            )
+            await connection.commit()
+            return int(cursor.lastrowid or 0)
+
+    async def get_run_events(self, run_id: str) -> list[dict[str, Any]]:
+        """Return all persisted progress events for a run in emission order."""
+        async with self._connect() as connection:
+            cursor = await connection.execute(
+                "SELECT * FROM run_events WHERE run_id = ? ORDER BY id", (run_id,)
+            )
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
+    async def mark_stale_running_runs_interrupted(
+        self, finished_at: str, error_msg: str
+    ) -> int:
+        """Close runs left in the running state by a prior server shutdown."""
+        async with self._connect() as connection:
+            schema = await connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'benchmark_runs'"
+            )
+            if await schema.fetchone() is None:
+                return 0
+            cursor = await connection.execute(
+                "UPDATE benchmark_runs SET status = 'interrupted', finished_at = ?, "
+                "error = ? WHERE status = 'running'",
+                (finished_at, error_msg),
+            )
+            await connection.commit()
+            return int(cursor.rowcount)
 
 
 db = Database(settings.db_path)
