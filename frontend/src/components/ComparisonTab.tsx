@@ -1,0 +1,467 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  getLeaderboard,
+  getLeaderboardCsvUrl,
+  getRunCsvUrl,
+  getRunDetail,
+  listRuns,
+} from "../lib/api";
+import { CATEGORY_KEYS, WINNER_CARDS, categoryLabel } from "../lib/constants";
+import { num, percent, timestamp } from "../lib/format";
+import type {
+  BenchmarkRunSummary,
+  LeaderboardResponse,
+  ModelProfile,
+} from "../lib/types";
+import {
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorNote,
+  Meter,
+  Pill,
+  StatusDot,
+  focusRing,
+} from "./ui";
+
+interface ComparisonTabProps {
+  initialRunId: string | null;
+  onScopeChange: (runId: string | null) => void;
+  refreshToken: number;
+}
+
+type Scope = "global" | "run";
+
+function winnerValue(value: number | null, unit: string): string {
+  if (value === null || !Number.isFinite(value)) return "–";
+  return unit === "score"
+    ? `${num(value, 1)} / 100`
+    : unit === "speed"
+      ? `${num(value, 1)} tok/s`
+      : `${num(value, 0)} MB`;
+}
+
+export default function ComparisonTab({
+  initialRunId,
+  onScopeChange,
+  refreshToken,
+}: ComparisonTabProps) {
+  const [scope, setScope] = useState<Scope>(initialRunId ? "run" : "global");
+  const [runId, setRunId] = useState<string | null>(initialRunId);
+  const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
+  const [report, setReport] = useState<LeaderboardResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    void listRuns()
+      .then(setRuns)
+      .catch(() => setRuns([]));
+  }, [refreshToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const result =
+          scope === "run" && runId
+            ? await getRunDetail(runId).then((detail) => detail.report)
+            : await getLeaderboard();
+        if (!cancelled) setReport(result);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setReport(null);
+          setError(err instanceof Error ? err.message : "Unable to load the report.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, runId, refreshToken]);
+
+  const csvUrl = scope === "run" && runId ? getRunCsvUrl(runId) : getLeaderboardCsvUrl();
+
+  const columnMax = useMemo(() => {
+    const profiles = report?.profiles ?? [];
+    const maxes: Record<string, number> = {};
+    for (const key of CATEGORY_KEYS) {
+      maxes[key] = Math.max(0, ...profiles.map((profile) => profile.category_scores[key] ?? 0));
+    }
+    maxes.speed = Math.max(0, ...profiles.map((profile) => profile.avg_tokens_per_sec));
+    maxes.latency = Math.max(0, ...profiles.map((profile) => profile.avg_ttft_ms));
+    maxes.memory = Math.max(0, ...profiles.map((profile) => profile.peak_vram_mb));
+    return maxes;
+  }, [report]);
+
+  const winnersByModel = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const card of WINNER_CARDS) {
+      const winner = report?.winners[card.key];
+      if (winner?.model_id) {
+        (map[winner.model_id] ??= []).push(card.title);
+      }
+    }
+    return map;
+  }, [report]);
+
+  const setGlobal = () => {
+    setScope("global");
+    setRunId(null);
+    onScopeChange(null);
+  };
+
+  const chooseRun = (value: string) => {
+    setScope("run");
+    setRunId(value || null);
+    onScopeChange(value || null);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader
+          title="Comparison Scope"
+          subtitle="The global leaderboard uses the latest result per model and task; a run scope uses only that run's results."
+          action={
+            <a
+              href={csvUrl}
+              download
+              className={`inline-flex items-center justify-center gap-2 rounded-md border border-line bg-elevated px-3.5 py-2 text-sm text-ink transition-colors hover:border-accent/60 hover:bg-[#1b2942] ${focusRing}`}
+            >
+              Export CSV
+            </a>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+          <div className="flex overflow-hidden rounded-md border border-line">
+            <button
+              type="button"
+              onClick={setGlobal}
+              aria-pressed={scope === "global"}
+              className={`px-3 py-1.5 text-xs font-medium transition-colors ${focusRing} ${
+                scope === "global" ? "bg-accent text-canvas" : "bg-elevated text-muted hover:text-ink"
+              }`}
+            >
+              Global Leaderboard (Latest per Model)
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope("run")}
+              aria-pressed={scope === "run"}
+              className={`border-l border-line px-3 py-1.5 text-xs font-medium transition-colors ${focusRing} ${
+                scope === "run" ? "bg-accent text-canvas" : "bg-elevated text-muted hover:text-ink"
+              }`}
+            >
+              Historical Run
+            </button>
+          </div>
+          {scope === "run" ? (
+            <select
+              aria-label="Select a historical run"
+              value={runId ?? ""}
+              onChange={(event) => chooseRun(event.target.value)}
+              className={`max-w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-ink ${focusRing}`}
+            >
+              <option value="">Select a run…</option>
+              {runs.map((run) => (
+                <option key={run.id} value={run.id}>
+                  {run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {report ? (
+            <span className="ml-auto font-mono text-[11px] text-muted tabular-nums">
+              {report.model_count} models · {report.task_count} results · {timestamp(report.generated_at)}
+            </span>
+          ) : null}
+          {loading ? <StatusDot tone="warn" /> : null}
+        </div>
+        {error ? (
+          <div className="px-4 pb-3">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
+      </Card>
+
+      {!report || report.profiles.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="No comparison data yet"
+            message="Run the fixed benchmark suite from Benchmark & Models. Results appear here as soon as a run completes."
+          />
+        </Card>
+      ) : (
+        <>
+          <Card>
+            <CardHeader
+              title="Category Winners"
+              subtitle="Awarded from measured scores, throughput, and peak memory. Empty cards mean the category has no results."
+            />
+            <ul className="grid grid-cols-1 gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
+              {WINNER_CARDS.map((card) => {
+                const winner = report.winners[card.key];
+                return (
+                  <li key={card.key} className="bg-surface px-4 py-3">
+                    <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                      {card.title}
+                    </p>
+                    <p className="mt-2 truncate text-sm font-semibold text-ink" title={winner?.display_name ?? undefined}>
+                      {winner?.display_name ?? "Not awarded"}
+                    </p>
+                    <p className="mt-1 font-mono text-xs tabular-nums text-accent">
+                      {winnerValue(winner?.value ?? null, card.unit)}
+                    </p>
+                    <p className="mt-1 text-[10px] leading-relaxed text-muted">{card.caption}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="When to Use Each Model"
+              subtitle="Advice is derived from each model's per-category scores, pass rate, speed, and measured memory footprint."
+            />
+            <div className="grid grid-cols-1 gap-px bg-line xl:grid-cols-2">
+              {report.profiles.map((profile) => (
+                <AdvisorCard
+                  key={profile.model_id}
+                  profile={profile}
+                  tags={winnersByModel[profile.model_id] ?? []}
+                />
+              ))}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Category Score Matrix & Visual Comparison"
+              subtitle="Bars are scaled across the compared models. Latency and memory metrics are inverted so longer bars are always better."
+            />
+            <div className="max-w-full overflow-x-auto">
+              <table className="w-full min-w-[1100px] border-collapse text-xs">
+                <thead>
+                  <tr className="bg-elevated/60 text-left">
+                    <th scope="col" className="sticky left-0 z-10 bg-elevated px-4 py-2 font-semibold text-muted uppercase">
+                      Model
+                    </th>
+                    {CATEGORY_KEYS.map((key) => (
+                      <th key={key} scope="col" className="min-w-28 px-3 py-2 font-semibold text-muted uppercase">
+                        {categoryLabel(key)}
+                      </th>
+                    ))}
+                    <th scope="col" className="min-w-28 px-3 py-2 font-semibold text-muted uppercase">
+                      Speed tok/s
+                    </th>
+                    <th scope="col" className="min-w-28 px-3 py-2 font-semibold text-muted uppercase">
+                      Latency TTFT
+                    </th>
+                    <th scope="col" className="min-w-28 px-3 py-2 font-semibold text-muted uppercase">
+                      Peak VRAM
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.profiles.map((profile) => (
+                    <tr key={profile.model_id} className="border-t border-line hover:bg-elevated/30">
+                      <th scope="row" className="sticky left-0 z-10 bg-surface px-4 py-2 text-left font-semibold text-ink">
+                        <span className="block max-w-52 truncate" title={profile.display_name}>
+                          {profile.display_name}
+                        </span>
+                        <span className="font-mono text-[10px] font-normal text-muted">{profile.provider}</span>
+                      </th>
+                      {CATEGORY_KEYS.map((key) => {
+                        const value = profile.category_scores[key] ?? 0;
+                        return (
+                          <td key={key} className="px-3 py-2">
+                            <ComparisonCell value={value} display={num(value, 1)} max={columnMax[key]} />
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2">
+                        <ComparisonCell
+                          value={profile.avg_tokens_per_sec}
+                          display={num(profile.avg_tokens_per_sec, 1)}
+                          max={columnMax.speed}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <ComparisonCell
+                          value={profile.avg_ttft_ms}
+                          display={`${num(profile.avg_ttft_ms, 0)} ms`}
+                          max={columnMax.latency}
+                          invert
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <ComparisonCell
+                          value={profile.peak_vram_mb}
+                          display={num(profile.peak_vram_mb, 0)}
+                          max={columnMax.memory}
+                          invert
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ComparisonCell({
+  value,
+  display,
+  max,
+  invert = false,
+}: {
+  value: number;
+  display: string;
+  max: number;
+  invert?: boolean;
+}) {
+  const normalized =
+    invert && value > 0 && max > 0
+      ? Math.min(100, (max / value) * 100)
+      : max > 0
+        ? Math.min(100, (value / max) * 100)
+        : 0;
+  const tone = normalized >= 80 ? "good" : normalized >= 50 ? "warn" : "bad";
+  return (
+    <div>
+      <span className="block font-mono text-[11px] tabular-nums text-ink">{display}</span>
+      <Meter value={normalized} tone={tone} className="mt-1 h-1" />
+    </div>
+  );
+}
+
+function AdvisorCard({
+  profile,
+  tags,
+}: {
+  profile: ModelProfile;
+  tags: string[];
+}) {
+  return (
+    <article className="bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-semibold text-ink" title={profile.display_name}>
+            {profile.display_name}
+          </h3>
+          <p className="mt-0.5 truncate font-mono text-[10px] text-muted" title={profile.model_id}>
+            {profile.model_id}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Pill tone="neutral">{profile.provider}</Pill>
+          {tags.map((tag) => (
+            <Pill key={tag} tone="good">
+              {tag}
+            </Pill>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-3 border-y border-line py-3 sm:grid-cols-6">
+        <MetricCell label="Overall" value={`${num(profile.overall_score, 1)} / 100`} tone="good" />
+        <MetricCell label="Pass rate" value={percent(profile.pass_rate)} />
+        <MetricCell label="Tokens/s" value={num(profile.avg_tokens_per_sec, 1)} />
+        <MetricCell label="Avg TTFT" value={`${num(profile.avg_ttft_ms, 0)} ms`} />
+        <MetricCell label="Peak VRAM" value={`${num(profile.peak_vram_mb, 0)} MB`} />
+        <MetricCell label="Peak RAM" value={`${num(profile.peak_ram_mb, 0)} MB`} />
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">Strengths</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {profile.strengths.length ? (
+              profile.strengths.map((category) => (
+                <Pill key={category} tone="good">{categoryLabel(category)}</Pill>
+              ))
+            ) : (
+              <span className="text-xs text-muted">None measured</span>
+            )}
+          </div>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">Weaknesses</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {profile.weaknesses.length ? (
+              profile.weaknesses.map((category) => (
+                <Pill key={category} tone="bad">{categoryLabel(category)}</Pill>
+              ))
+            ) : (
+              <span className="text-xs text-muted">None measured</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <p className="text-[10px] font-semibold tracking-wider text-positive uppercase">
+            Recommended for
+          </p>
+          <ul className="mt-1 space-y-1 text-[11px] leading-relaxed text-ink/80">
+            {profile.recommended_for.length ? (
+              profile.recommended_for.map((item) => <li key={item}>• {item}</li>)
+            ) : (
+              <li className="text-muted">No measured strength yet.</li>
+            )}
+          </ul>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold tracking-wider text-negative uppercase">
+            Avoid for
+          </p>
+          <ul className="mt-1 space-y-1 text-[11px] leading-relaxed text-ink/80">
+            {profile.avoid_for.length ? (
+              profile.avoid_for.map((item) => <li key={item}>• {item}</li>)
+            ) : (
+              <li className="text-muted">No measured weakness yet.</li>
+            )}
+          </ul>
+        </div>
+      </div>
+
+      <blockquote className="mt-3 rounded-md border border-accent/25 bg-accent/5 px-3 py-2 text-xs leading-relaxed text-ink/90">
+        <span className="font-semibold text-accent">Verdict: </span>
+        {profile.when_to_use}
+      </blockquote>
+    </article>
+  );
+}
+
+function MetricCell({
+  label,
+  value,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string;
+  tone?: "good" | "neutral";
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[9px] font-semibold tracking-wider text-muted uppercase">{label}</p>
+      <p className={`mt-0.5 font-mono text-[11px] font-semibold tabular-nums ${tone === "good" ? "text-positive" : "text-ink"}`}>
+        {value}
+      </p>
+    </div>
+  );
+}

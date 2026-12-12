@@ -1,0 +1,496 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  cancelRun,
+  getRunDetail,
+  getSuites,
+  listRuns,
+  subscribeRunStream,
+} from "../lib/api";
+import { LIFECYCLE_PHASES, TERMINAL_EVENTS } from "../lib/constants";
+import { num, percent, timestamp } from "../lib/format";
+import type {
+  BenchmarkEvent,
+  BenchmarkRunSummary,
+  BenchmarkSuiteInfo,
+  ProviderType,
+} from "../lib/types";
+import {
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorNote,
+  Meter,
+  Pill,
+  StatusDot,
+  focusRing,
+} from "./ui";
+
+interface LiveMonitorTabProps {
+  runId: string | null;
+  onRunIdChange: (runId: string | null) => void;
+}
+
+interface TaskCardData {
+  key: string;
+  modelId: string;
+  taskId: string;
+  title: string;
+  score: number;
+  maxScore: number;
+  passed: boolean;
+  error: string | null;
+}
+
+function timeOf(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleTimeString("en-US", { hour12: false });
+}
+
+function eventDetail(event: BenchmarkEvent): string {
+  const data = event.data;
+  switch (event.event) {
+    case "model_loading":
+      return `Loading ${data.display_name ?? data.model_id ?? "model"} (previous model memory released first)`;
+    case "model_loaded":
+      return `Resident in ${data.provider ?? "provider"} · load ${num(data.load_time_ms, 0)} ms`;
+    case "task_started":
+      return `${data.title ?? data.task_id ?? "Task"} started`;
+    case "task_completed":
+      return `${data.task_id ?? "Task"} · ${num(data.score, 1)}/${num(data.max_score, 0)} · ${data.passed ? "passed" : "below threshold"}`;
+    case "model_unloading":
+      return `Releasing ${data.model_id ?? "model"} from inference memory`;
+    case "model_unloaded":
+      return data.clean ? "Memory verified clean" : `Memory not clean${data.error ? `: ${data.error}` : ""}`;
+    case "model_error":
+      return data.error ?? "Model failed";
+    case "run_completed":
+      return `Run completed · ${num(data.summary?.average_score, 2)} average score`;
+    case "run_failed":
+      return data.error ?? "Run failed";
+    case "run_cancelled":
+      return "Run cancelled after the current step";
+  }
+}
+
+export default function LiveMonitorTab({
+  runId,
+  onRunIdChange,
+}: LiveMonitorTabProps) {
+  const watchId = runId;
+  const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
+  const [suites, setSuites] = useState<BenchmarkSuiteInfo[]>([]);
+  const [events, setEvents] = useState<BenchmarkEvent[]>([]);
+  const [taskCards, setTaskCards] = useState<TaskCardData[]>([]);
+  const [taskTitles, setTaskTitles] = useState<Record<string, string>>({});
+  const [phaseIndex, setPhaseIndex] = useState(0);
+  const [currentModel, setCurrentModel] = useState<{
+    id: string;
+    name: string;
+    provider: ProviderType | null;
+  } | null>(null);
+  const [totalTasks, setTotalTasks] = useState(0);
+  const [terminal, setTerminal] = useState(false);
+  const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [cancelMessage, setCancelMessage] = useState<string | null>(null);
+  const seenEvents = useRef<Set<string>>(new Set());
+  const feedRef = useRef<HTMLDivElement>(null);
+
+  const refreshRuns = useCallback(() => {
+    void listRuns()
+      .then(setRuns)
+      .catch(() => setRuns([]));
+  }, []);
+
+  useEffect(() => {
+    refreshRuns();
+    void getSuites()
+      .then((response) => setSuites(response.suites))
+      .catch(() => setSuites([]));
+  }, [refreshRuns]);
+
+  useEffect(() => {
+    if (!runId) return;
+    let cancelled = false;
+    let closeStream: (() => void) | undefined;
+
+    void Promise.resolve().then(async () => {
+      if (cancelled) return;
+      setConnection("live");
+      const [detail, suiteResponse] = await Promise.all([
+        getRunDetail(runId).catch(() => null),
+        getSuites().catch(() => null),
+      ]);
+      if (cancelled) return;
+      const availableSuites = suiteResponse?.suites ?? suites;
+      const selectedSuites = detail?.selected_suites ?? [];
+      const relevant = selectedSuites.length
+        ? availableSuites.filter((suite) => selectedSuites.includes(suite.id))
+        : availableSuites;
+      const perModel = relevant.reduce((total, suite) => total + suite.task_count, 0);
+      setTotalTasks((detail?.selected_models.length ?? 0) * perModel);
+
+      closeStream = subscribeRunStream(
+        runId,
+        (event) => {
+        const key = [
+          event.event,
+          event.timestamp,
+          event.data.model_id ?? "",
+          event.data.task_id ?? "",
+          event.data.status ?? "",
+        ].join("|");
+        if (seenEvents.current.has(key)) return;
+        seenEvents.current.add(key);
+
+        setEvents((previous) => [...previous, event]);
+        switch (event.event) {
+          case "model_loading":
+            setCurrentModel({
+              id: event.data.model_id ?? "",
+              name: event.data.display_name ?? event.data.model_id ?? "Unknown model",
+              provider: event.data.provider ?? null,
+            });
+            setPhaseIndex(1);
+            break;
+          case "model_loaded":
+            setPhaseIndex(2);
+            break;
+          case "task_started":
+            setPhaseIndex(2);
+            if (event.data.task_id && event.data.title) {
+              setTaskTitles((previous) => ({
+                ...previous,
+                [event.data.task_id as string]: event.data.title as string,
+              }));
+            }
+            break;
+          case "task_completed": {
+            setPhaseIndex(2);
+            const taskId = event.data.task_id ?? "task";
+            setTaskCards((previous) => [
+              ...previous,
+              {
+                key: `${event.timestamp}-${taskId}-${event.data.model_id ?? ""}`,
+                modelId: event.data.model_id ?? "",
+                taskId,
+                title: "",
+                score: event.data.score ?? 0,
+                maxScore: event.data.max_score ?? 0,
+                passed: Boolean(event.data.passed),
+                error: event.data.error ?? null,
+              },
+            ]);
+            if (event.data.status === "failed") {
+              setPhaseIndex(3);
+            }
+            break;
+          }
+          case "model_unloading":
+          case "model_error":
+            setPhaseIndex(3);
+            break;
+          case "model_unloaded":
+            setPhaseIndex(3);
+            if (event.data.clean) setCurrentModel(null);
+            break;
+          case "run_completed":
+          case "run_failed":
+          case "run_cancelled":
+            setPhaseIndex(4);
+            setTerminal(true);
+            setConnection("idle");
+            refreshRuns();
+            closeStream?.();
+            break;
+        }
+        },
+        () => setConnection("lost"),
+      );
+    });
+
+    return () => {
+      cancelled = true;
+      closeStream?.();
+    };
+    // suites is only a fallback for detail data; re-subscribing on every suite
+    // update would drop the live feed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId, refreshRuns]);
+
+  useEffect(() => {
+    const element = feedRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [events.length]);
+
+  const completedCount = events.filter(
+    (event) => event.event === "task_completed",
+  ).length;
+  const progress = totalTasks > 0 ? Math.min(100, (completedCount / totalTasks) * 100) : 0;
+
+  const activeRun = useMemo(
+    () => runs.find((run) => run.id === watchId),
+    [runs, watchId],
+  );
+  const isCancellable = !terminal && activeRun?.status === "running";
+
+  const handleCancel = async () => {
+    if (!watchId) return;
+    setError(null);
+    try {
+      const result = await cancelRun(watchId);
+      setCancelMessage(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancellation request failed.");
+    }
+  };
+
+  const chooseRun = (value: string) => {
+    onRunIdChange(value || null);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader
+          title="Sequential Execution Monitor"
+          subtitle="One model at a time: release memory, load, run the fixed tasks, then release again."
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusDot
+                tone={connection === "lost" ? "bad" : terminal ? "neutral" : connection === "live" ? "good" : "neutral"}
+              />
+              <span className="font-mono text-[11px] text-muted">
+                {connection === "live"
+                  ? "STREAMING"
+                  : connection === "lost"
+                    ? "RECONNECTING"
+                    : terminal
+                      ? "FINISHED"
+                      : "IDLE"}
+              </span>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => void handleCancel()}
+                disabled={!isCancellable}
+              >
+                Cancel Run
+              </Button>
+            </div>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
+          <label htmlFor="watch-run" className="text-[11px] font-semibold text-muted uppercase">
+            Watch run
+          </label>
+          <select
+            id="watch-run"
+            value={watchId ?? ""}
+            onChange={(event) => chooseRun(event.target.value)}
+            className={`max-w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-ink ${focusRing}`}
+          >
+            <option value="">Select a run…</option>
+            {[...runs].sort((left, right) => {
+              if (left.status === "running" && right.status !== "running") return -1;
+              if (right.status === "running" && left.status !== "running") return 1;
+              return right.created_at.localeCompare(left.created_at);
+            }).map((run) => (
+              <option key={run.id} value={run.id}>
+                {run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
+              </option>
+            ))}
+          </select>
+          {activeRun ? (
+            <>
+              <Pill tone={activeRun.status === "running" ? "warn" : "neutral"}>
+                {activeRun.status}
+              </Pill>
+              <span className="font-mono text-[11px] text-muted">
+                mode: {activeRun.mode} · models: {activeRun.selected_models.length}
+              </span>
+            </>
+          ) : null}
+        </div>
+
+        {error ? (
+          <div className="px-4 pt-3">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
+        {cancelMessage ? (
+          <p role="status" className="px-4 pt-3 text-xs text-warning">
+            {cancelMessage}
+          </p>
+        ) : null}
+        {connection === "lost" ? (
+          <p className="px-4 pt-3 text-xs text-warning">
+            The event stream dropped. Check the backend connection; it will reconnect automatically.
+          </p>
+        ) : null}
+
+        {!watchId ? (
+          <EmptyState
+            title="No run selected"
+            message="Start a benchmark from Benchmark & Models, or choose a historical run above to replay its event stream."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-px bg-line lg:grid-cols-3">
+            <div className="bg-surface px-4 py-3">
+              <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                Model in memory
+              </h3>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {currentModel ? (
+                  <>
+                    <Pill tone="warn">
+                      <StatusDot tone="warn" />
+                      {currentModel.name}
+                    </Pill>
+                    <span className="font-mono text-[10px] text-muted">
+                      {currentModel.provider ?? "provider"}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-xs text-muted">
+                    No model resident · memory clean
+                  </span>
+                )}
+              </div>
+              <div className="mt-4">
+                <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                  Lifecycle phase
+                </h3>
+                <ol className="mt-2 space-y-1.5">
+                  {LIFECYCLE_PHASES.map((phase, index) => {
+                    const state =
+                      phaseIndex > index || phaseIndex === 4
+                        ? "done"
+                        : phaseIndex === index
+                          ? "active"
+                          : "pending";
+                    return (
+                      <li key={phase} className="flex items-center gap-2 text-xs">
+                        <span
+                          className={`flex size-5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] ${
+                            state === "active"
+                              ? "border-accent bg-accent/15 text-accent"
+                              : state === "done"
+                                ? "border-positive/50 bg-positive/10 text-positive"
+                                : "border-line text-muted"
+                          }`}
+                        >
+                          {state === "done" ? "✓" : index + 1}
+                        </span>
+                        <span className={state === "pending" ? "text-muted" : "text-ink"}>
+                          {phase}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            </div>
+
+            <div className="bg-surface px-4 py-3">
+              <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                Progress
+              </h3>
+              <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-ink">
+                {completedCount}
+                <span className="text-sm font-normal text-muted">
+                  {" "}
+                  / {totalTasks || "–"} tasks
+                </span>
+              </div>
+              <Meter value={progress} tone={terminal ? "good" : "accent"} className="mt-3 h-2" />
+              <p className="mt-2 font-mono text-[11px] text-muted tabular-nums">
+                {totalTasks > 0 ? percent(progress) : "Awaiting run configuration"}
+              </p>
+              <div className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
+                Strict sequential execution means no two models share memory. A load request
+                first unloads every resident model and verifies the lock is clean.
+              </div>
+            </div>
+
+            <div className="bg-surface px-4 py-3">
+              <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                Live event feed
+              </h3>
+              <div
+                ref={feedRef}
+                className="mt-2 h-56 overflow-y-auto rounded-md border border-line bg-canvas p-2 font-mono text-[10px] leading-relaxed"
+                aria-live="polite"
+              >
+                {events.length === 0 ? (
+                  <p className="text-muted">Waiting for events…</p>
+                ) : (
+                  events.map((event, index) => (
+                    <div key={`${event.timestamp}-${index}`} className="flex gap-2 border-b border-line/60 py-1 last:border-0">
+                      <span className="shrink-0 text-muted/70">{timeOf(event.timestamp)}</span>
+                      <span
+                        className={`shrink-0 ${
+                          TERMINAL_EVENTS.has(event.event)
+                            ? "text-positive"
+                            : event.event === "model_error" || event.event === "run_failed"
+                              ? "text-negative"
+                              : "text-accent"
+                        }`}
+                      >
+                        {event.event}
+                      </span>
+                      <span className="min-w-0 text-ink/80">{eventDetail(event)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {taskCards.length > 0 ? (
+        <Card>
+          <CardHeader
+            title="Streaming Task Completions"
+            subtitle="Results appear as soon as each fixed task finishes; the report is built from the same rows."
+          />
+          <ul className="grid grid-cols-1 gap-px bg-line sm:grid-cols-2 xl:grid-cols-3">
+            {taskCards.map((card) => (
+              <li key={card.key} className="bg-surface px-4 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 text-xs font-semibold text-ink">
+                    {taskTitles[card.taskId] ?? card.taskId}
+                  </p>
+                  <Pill tone={card.passed ? "good" : card.error ? "bad" : "warn"}>
+                    {card.error ? "error" : card.passed ? "passed" : "below threshold"}
+                  </Pill>
+                </div>
+                <p className="mt-1 truncate font-mono text-[10px] text-muted" title={card.modelId}>
+                  {card.modelId}
+                </p>
+                <div className="mt-2 flex items-center gap-3">
+                  <span className="font-mono text-lg font-semibold tabular-nums text-ink">
+                    {num(card.score, 1)}
+                    <span className="text-xs font-normal text-muted"> / {num(card.maxScore, 0)}</span>
+                  </span>
+                  {card.maxScore > 0 ? (
+                    <Meter value={(card.score / card.maxScore) * 100} tone={card.passed ? "good" : "warn"} className="max-w-24" />
+                  ) : null}
+                </div>
+                {card.error ? (
+                  <p className="mt-2 text-[10px] leading-relaxed text-negative">{card.error}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

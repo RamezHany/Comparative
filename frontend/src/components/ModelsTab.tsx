@@ -1,0 +1,513 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  getLeaderboard,
+  getModels,
+  getSuites,
+  loadModel,
+  startBenchmarkRun,
+  unloadModel,
+} from "../lib/api";
+import { bytesToGb, integer, num } from "../lib/format";
+import type {
+  BenchmarkSuiteInfo,
+  DiscoveredModel,
+  ModelsResponse,
+  ProviderStatus,
+  ProviderType,
+} from "../lib/types";
+import { categoryLabel } from "../lib/constants";
+import {
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorNote,
+  Pill,
+  StatusDot,
+  focusRing,
+} from "./ui";
+
+interface ModelsTabProps {
+  onRunStarted: (runId: string) => void;
+  refreshToken: number;
+}
+
+type ProviderFilter = "all" | ProviderType;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed.";
+}
+
+export default function ModelsTab({
+  onRunStarted,
+  refreshToken,
+}: ModelsTabProps) {
+  const [data, setData] = useState<ModelsResponse | null>(null);
+  const [suites, setSuites] = useState<BenchmarkSuiteInfo[]>([]);
+  const [testedIds, setTestedIds] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
+  const [includeEmbeddings, setIncludeEmbeddings] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedSuites, setSelectedSuites] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [modelAction, setModelAction] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadModels = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const response = await getModels(refresh, includeEmbeddings);
+        setData(response);
+        setError(null);
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    [includeEmbeddings],
+  );
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadModels(false));
+  }, [loadModels, refreshToken]);
+
+  useEffect(() => {
+    void getSuites()
+      .then((response) => {
+        setSuites(response.suites);
+        setSelectedSuites(new Set(response.suites.map((suite) => suite.id)));
+      })
+      .catch(() => setSuites([]));
+    void getLeaderboard()
+      .then((report) =>
+        setTestedIds(new Set(report.profiles.map((profile) => profile.model_id))),
+      )
+      .catch(() => setTestedIds(new Set()));
+  }, []);
+
+  const llmModels = useMemo(
+    () => (data?.models ?? []).filter((model) => model.model_type === "llm"),
+    [data],
+  );
+
+  const visibleModels = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return llmModels.filter((model) => {
+      if (providerFilter !== "all" && model.provider !== providerFilter) return false;
+      if (!query) return true;
+      return [model.display_name, model.model_key, model.id, model.architecture ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [llmModels, providerFilter, search]);
+
+  const toggleSelected = (id: string) => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSuite = (id: string) => {
+    setSelectedSuites((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleModelAction = async (model: DiscoveredModel, action: "load" | "unload") => {
+    setModelAction(`${model.id}:${action}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const result =
+        action === "load"
+          ? await loadModel({ provider: model.provider, model_key: model.model_key })
+          : await unloadModel({ provider: model.provider, model_key: model.model_key });
+      if (!result.success) {
+        setError(result.error ?? `${action} failed for ${model.display_name}.`);
+      } else {
+        setNotice(
+          action === "load"
+            ? `${model.display_name} loaded in ${num(result.load_time_ms, 0)} ms.`
+            : `${model.display_name} unloaded. Memory is ${result.lifecycle.clean ? "clean" : "still occupied"}.`,
+        );
+      }
+      await loadModels(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setModelAction(null);
+    }
+  };
+
+  const run = async (mode: "full" | "custom") => {
+    if (mode === "custom" && selected.size === 0) {
+      setError("Select at least one model before running a custom benchmark.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await startBenchmarkRun({
+        mode,
+        model_ids: mode === "custom" ? [...selected] : [],
+        suite_ids: mode === "custom" ? [...selectedSuites] : [],
+      });
+      setNotice(
+        `Run ${created.id.slice(0, 8)} started for ${created.selected_models.length} model(s).`,
+      );
+      onRunStarted(created.id);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const providers: Record<ProviderType, ProviderStatus | undefined> = {
+    ollama: data?.providers.ollama,
+    lmstudio: data?.providers.lmstudio,
+  };
+
+  const taskCount = suites.reduce((total, suite) => total + suite.task_count, 0);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader
+          title="Providers & Discovery"
+          subtitle="Models are discovered live from Ollama and LM Studio. Nothing is hardcoded."
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={includeEmbeddings}
+                  onChange={(event) => setIncludeEmbeddings(event.target.checked)}
+                  className={`size-3.5 accent-sky-400 ${focusRing}`}
+                />
+                Include embeddings
+              </label>
+              <Button
+                size="sm"
+                onClick={() => void loadModels(true)}
+                busy={busy}
+              >
+                Refresh Models
+              </Button>
+            </div>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          {(["ollama", "lmstudio"] as ProviderType[]).map((provider) => {
+            const status = providers[provider];
+            return (
+              <Pill
+                key={provider}
+                tone={status?.reachable ? "good" : "bad"}
+                title={status?.error ?? status?.source ?? "No status reported"}
+              >
+                <StatusDot tone={status?.reachable ? "good" : "bad"} />
+                {provider === "ollama" ? "Ollama" : "LM Studio"}:
+                <span className="font-mono">
+                  {status?.reachable ? `${status.model_count} models` : "unreachable"}
+                </span>
+              </Pill>
+            );
+          })}
+          <span className="font-mono text-[11px] text-muted">
+            Discovered LLM models: {llmModels.length}
+          </span>
+        </div>
+        {error ? (
+          <div className="px-4 pb-3">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
+        {notice ? (
+          <p role="status" className="px-4 pb-3 text-xs text-positive">
+            {notice}
+          </p>
+        ) : null}
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Discovered Models"
+          subtitle="Only one model may be resident in inference memory at a time. Loading a model releases all others first."
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search models…"
+                aria-label="Search models"
+                className={`w-44 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted/60 ${focusRing}`}
+              />
+              <div className="flex overflow-hidden rounded-md border border-line">
+                {(["all", "ollama", "lmstudio"] as ProviderFilter[]).map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setProviderFilter(filter)}
+                    aria-pressed={providerFilter === filter}
+                    className={`px-2.5 py-1.5 text-[11px] font-medium transition-colors ${focusRing} ${
+                      providerFilter === filter
+                        ? "bg-accent text-canvas"
+                        : "bg-elevated text-muted hover:text-ink"
+                    }`}
+                  >
+                    {filter === "all" ? "All" : filter === "ollama" ? "Ollama" : "LM Studio"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+          <Button
+            size="sm"
+            onClick={() => setSelected(new Set(visibleModels.map((model) => model.id)))}
+          >
+            Select All
+          </Button>
+          <Button
+            size="sm"
+            onClick={() =>
+              setSelected(
+                new Set(
+                  llmModels
+                    .filter((model) => !testedIds.has(model.id))
+                    .map((model) => model.id),
+                ),
+              )
+            }
+          >
+            Untested Only
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+            Clear
+          </Button>
+          <span className="ml-auto font-mono text-[11px] text-muted">
+            {selected.size} selected · {visibleModels.length} shown
+          </span>
+        </div>
+
+        {visibleModels.length === 0 ? (
+          <EmptyState
+            title="No models available"
+            message={
+              data
+                ? "No discovered LLM models match the current filters. Refresh discovery after downloading a model."
+                : "Discovery has not returned a response yet. Check the backend connection banner above."
+            }
+          />
+        ) : (
+          <ul className="grid grid-cols-1 gap-px bg-line lg:grid-cols-2 2xl:grid-cols-3">
+            {visibleModels.map((model) => {
+              const isSelected = selected.has(model.id);
+              const actionKey = modelAction?.split(":")[0];
+              return (
+                <li key={model.id} className="bg-surface px-4 py-3">
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelected(model.id)}
+                      aria-label={`Select ${model.display_name} for benchmarking`}
+                      className={`mt-1 size-4 shrink-0 accent-sky-400 ${focusRing}`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="truncate text-sm font-semibold text-ink" title={model.display_name}>
+                          {model.display_name}
+                        </h3>
+                        <Pill tone={model.provider === "ollama" ? "good" : "neutral"}>
+                          {model.provider === "ollama" ? "Ollama" : "LM Studio"}
+                        </Pill>
+                        {model.is_loaded ? <Pill tone="warn">Loaded</Pill> : null}
+                      </div>
+                      <p className="mt-1 truncate font-mono text-[11px] text-muted" title={model.model_key}>
+                        {model.model_key}
+                      </p>
+                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] sm:grid-cols-3">
+                        <Spec label="Parameters" value={model.params} />
+                        <Spec label="Quantization" value={model.quantization} />
+                        <Spec label="Architecture" value={model.architecture} />
+                        <Spec label="Size" value={`${bytesToGb(model.size_bytes)} GB`} />
+                        <Spec
+                          label="Context"
+                          value={
+                            model.max_context_length
+                              ? `${integer(model.max_context_length)} tokens`
+                              : null
+                          }
+                        />
+                        <Spec
+                          label="Tool use"
+                          value={
+                            model.trained_for_tool_use === null
+                              ? "Unknown"
+                              : model.trained_for_tool_use
+                                ? "Supported"
+                                : "Not declared"
+                          }
+                          tone={
+                            model.trained_for_tool_use === true
+                              ? "good"
+                              : model.trained_for_tool_use === false
+                                ? "warn"
+                                : "neutral"
+                          }
+                        />
+                        {model.vision ? <Spec label="Vision" value="Supported" /> : null}
+                      </dl>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant={model.is_loaded ? "secondary" : "primary"}
+                          disabled={model.is_loaded || modelAction !== null}
+                          busy={actionKey === model.id && modelAction?.endsWith(":load")}
+                          onClick={() => void handleModelAction(model, "load")}
+                        >
+                          Load
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={!model.is_loaded || modelAction !== null}
+                          busy={actionKey === model.id && modelAction?.endsWith(":unload")}
+                          onClick={() => void handleModelAction(model, "unload")}
+                        >
+                          Unload
+                        </Button>
+                        {model.capabilities.length > 0 ? (
+                          <span className="truncate font-mono text-[10px] text-muted/70" title={model.capabilities.join(", ")}>
+                            {model.capabilities.join(" · ")}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Fixed Benchmark Suite"
+          subtitle={`Four suites · ${taskCount} fixed tasks. Every selected model receives identical prompts and tooling.`}
+          action={
+            <span className="font-mono text-[11px] text-muted">
+              {selectedSuites.size} / {suites.length} suites selected
+            </span>
+          }
+        />
+        {suites.length === 0 ? (
+          <EmptyState
+            title="Suite definitions unavailable"
+            message="The backend did not return the fixed suite definitions. Check that the FastAPI service is running."
+          />
+        ) : (
+          <ul className="grid grid-cols-1 gap-px bg-line lg:grid-cols-2">
+            {suites.map((suite) => {
+              const isSelected = selectedSuites.has(suite.id);
+              return (
+                <li key={suite.id} className="bg-surface px-4 py-3">
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSuite(suite.id)}
+                      className={`mt-0.5 size-4 shrink-0 accent-sky-400 ${focusRing}`}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-ink">{suite.title}</span>
+                        <Pill tone={isSelected ? "good" : "neutral"}>
+                          {suite.task_count} task{suite.task_count === 1 ? "" : "s"}
+                        </Pill>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                        {suite.description}
+                      </p>
+                      <ul className="mt-2 space-y-1">
+                        {suite.tasks.map((task) => (
+                          <li key={task.id} className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="text-ink/80">{task.title}</span>
+                            <Pill tone="neutral">{categoryLabel(task.category)}</Pill>
+                            {task.uses_tools ? (
+                              <span className="font-mono text-[10px] text-accent">
+                                {task.tool_env}
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
+          <Button
+            variant="primary"
+            onClick={() => void run("full")}
+            busy={busy}
+            disabled={llmModels.length === 0}
+          >
+            Run Full Test (All LLM Models)
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => void run("custom")}
+            busy={busy}
+            disabled={selected.size === 0}
+          >
+            Run Selected Models &amp; Suites
+          </Button>
+          <span className="text-[11px] text-muted">
+            Runs execute strictly sequentially. Memory is released between models.
+          </span>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function Spec({
+  label,
+  value,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string | null;
+  tone?: "good" | "warn" | "neutral";
+}) {
+  const toneClass =
+    tone === "good" ? "text-positive" : tone === "warn" ? "text-warning" : "text-ink";
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] tracking-wide text-muted uppercase">{label}</dt>
+      <dd className={`truncate font-mono tabular-nums ${toneClass}`} title={value ?? undefined}>
+        {value ?? "–"}
+      </dd>
+    </div>
+  );
+}
