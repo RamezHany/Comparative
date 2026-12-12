@@ -69,7 +69,7 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 | `cors_origins` | `list[str]` | `http://localhost:3000`, `http://127.0.0.1:3000` |
 | `auth_username` | `str` | `""` |
 | `auth_password` | `str` | `""` |
-| `auth_secret` | `str` | `dev-local-benchmark-secret-key-change-me` |
+| `auth_secret` | `str` | `""` (required when login is enabled; must be at least 32 characters and not a known placeholder) |
 | `auth_cookie_name` | `str` | `bench_session` |
 | `auth_token_ttl_sec` | `int` | `604800` |
 
