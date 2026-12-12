@@ -33,6 +33,8 @@ class ModelLifecycleManager:
 
     def __init__(self, config: Settings | None = None) -> None:
         self.config = config or settings
+        # One lock for every mutating lifecycle operation, including verification.
+        self._lock = asyncio.Lock()
 
     async def _request(
         self,
@@ -136,6 +138,11 @@ class ModelLifecycleManager:
 
     async def unload_all(self, timeout_sec: float = 30.0) -> None:
         """Unload every model from both providers and verify memory is freed."""
+        async with self._lock:
+            await self._unload_all_locked(timeout_sec)
+
+    async def _unload_all_locked(self, timeout_sec: float = 30.0) -> None:
+        """Internal unload; the caller must hold ``self._lock``."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_sec
 
@@ -165,7 +172,17 @@ class ModelLifecycleManager:
         timeout_sec: float = 120.0,
     ) -> float:
         """Load exactly one model after unloading everything else; return elapsed ms."""
-        await self.unload_all()
+        async with self._lock:
+            return await self._load_model_locked(provider, model_key, timeout_sec)
+
+    async def _load_model_locked(
+        self,
+        provider: ProviderType,
+        model_key: str,
+        timeout_sec: float,
+    ) -> float:
+        """Internal load; the caller must hold ``self._lock``."""
+        await self._unload_all_locked()
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_sec
@@ -260,6 +277,11 @@ class ModelLifecycleManager:
 
     async def unload_model(self, provider: ProviderType, model_key: str) -> None:
         """Unload one specific model and verify it is no longer resident."""
+        async with self._lock:
+            await self._unload_model_locked(provider, model_key)
+
+    async def _unload_model_locked(self, provider: ProviderType, model_key: str) -> None:
+        """Internal single-model unload; the caller must hold ``self._lock``."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + 30.0
         if provider == "ollama":

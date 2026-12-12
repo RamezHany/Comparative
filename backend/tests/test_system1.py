@@ -710,7 +710,7 @@ async def test_lifecycle_loads_decision_model_via_systemone_fallback(
             raise httpx.HTTPStatusError("400", request=req, response=resp)
         return {"answers": {"ready": {"type": "noul", "noul": 0.99}}}
 
-    monkeypatch.setattr(manager, "unload_all", fake_unload_all)
+    monkeypatch.setattr(manager, "_unload_all_locked", fake_unload_all)
     monkeypatch.setattr(manager, "_ollama_loaded_keys", fake_loaded_keys)
     monkeypatch.setattr(manager, "_request", fake_request)
 
