@@ -174,6 +174,33 @@ class ModelLifecycleManager:
                     },
                     timeout_sec=min(timeout_sec, 30.0),
                 )
+            except httpx.HTTPStatusError as exc:
+                # Decision-only models (such as tev1) reject /api/generate; warm them
+                # through Ollama's System 1 endpoint instead.
+                if exc.response.status_code != 400:
+                    raise RuntimeError(
+                        f"Failed to load Ollama model {model_key}: {exc}"
+                    ) from exc
+                try:
+                    await self._request(
+                        "POST",
+                        "/v1/systemone",
+                        {
+                            "model": model_key,
+                            "state": "warmup",
+                            "questions": {
+                                "ready": {
+                                    "type": "noul",
+                                    "instructions": "Is the model ready?",
+                                }
+                            },
+                        },
+                        timeout_sec=min(timeout_sec, 60.0),
+                    )
+                except (httpx.HTTPError, ValueError, OSError) as sys_exc:
+                    raise RuntimeError(
+                        f"Failed to load Ollama decision model {model_key}: {sys_exc}"
+                    ) from sys_exc
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 raise RuntimeError(
                     f"Failed to load Ollama model {model_key}: {exc}"
