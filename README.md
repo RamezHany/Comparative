@@ -167,6 +167,12 @@ npm --prefix frontend run lint
 npm --prefix frontend run build
 ```
 
+## GitHub Pages Deployment
+
+The landing page at <https://ramezhany.github.io/ai-local-bench/> is published by `.github/workflows/pages.yml`. In repository **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**; otherwise the deploy job fails with a "Get Pages site failed" error. The workflow resolves the target branch from `github.event.repository.default_branch`, so renaming the default branch does not stop deployments. All other branches are skipped.
+
+The same workflow triggers on `workflow_dispatch` for manual redeploys. Workflow actions are pinned to full commit SHAs and kept current by `.github/dependabot.yml`. CI runs tests, lint, typecheck, and build on every push and pull request via `.github/workflows/ci.yml`.
+
 ## Project Layout
 
 - `backend/app/api/routes.py`: HTTP endpoints.
