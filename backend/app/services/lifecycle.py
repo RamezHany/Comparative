@@ -175,7 +175,7 @@ class ModelLifecycleManager:
                     timeout_sec=min(timeout_sec, 30.0),
                 )
             except httpx.HTTPStatusError as exc:
-                # Decision-only models (such as tev1) reject /api/generate; warm them
+                # Decision-only System 1 models reject /api/generate; warm them
                 # through Ollama's System 1 endpoint instead.
                 if exc.response.status_code != 400:
                     raise RuntimeError(

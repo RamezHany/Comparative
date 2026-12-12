@@ -40,6 +40,14 @@ class _ToolCallingUnsupported(Exception):
     """Raised when a provider rejects native tool calling for its model template."""
 
 
+def _is_chat_unsupported_error(exc: Exception) -> bool:
+    """Detect an Ollama HTTP 400 that rejects chat for a System 1 decision model."""
+    message = str(exc).lower()
+    return "400" in message and (
+        "does not support" in message or "unsupported" in message
+    )
+
+
 def estimate_tokens(text: str) -> int:
     """Deterministic fallback token count when the provider omits token counts."""
     return (len(text) + 3) // 4
@@ -206,7 +214,14 @@ class InferenceClient:
         """Answer System 1 decision questions natively or through a JSON chat prompt."""
         if model.provider == "ollama" and "decision" in model.capabilities:
             return await self._system_one_native(model, state, questions, timeout_sec)
-        return await self._system_one_chat(model, state, questions, timeout_sec)
+        try:
+            return await self._system_one_chat(model, state, questions, timeout_sec)
+        except Exception as exc:
+            if model.provider == "ollama" and _is_chat_unsupported_error(exc):
+                return await self._system_one_native(
+                    model, state, questions, timeout_sec
+                )
+            raise
 
     async def _system_one_native(
         self,

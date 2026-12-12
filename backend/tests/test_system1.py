@@ -77,6 +77,39 @@ def _model(
     )
 
 
+class _FakeNativeClient:
+    """AsyncClient stub that records native posts and returns the System 1 answers."""
+
+    instances: list["_FakeNativeClient"] = []
+
+    def __init__(self, **_kwargs: Any) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        _FakeNativeClient.instances.append(self)
+
+    async def __aenter__(self) -> "_FakeNativeClient":
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    async def post(self, path: str, json: dict[str, Any]) -> Any:
+        self.calls.append((path, json))
+
+        class _Response:
+            status_code = 200
+
+            def json(self) -> dict[str, Any]:
+                return TEV1_RESPONSE
+
+        return _Response()
+
+
+def _stub_native_endpoint(monkeypatch: Any) -> type[_FakeNativeClient]:
+    _FakeNativeClient.instances = []
+    monkeypatch.setattr(inference_module.httpx, "AsyncClient", _FakeNativeClient)
+    return _FakeNativeClient
+
+
 # --- Inference: native System 1 endpoint -----------------------------------
 
 
@@ -165,6 +198,29 @@ async def test_system_one_native_rejects_http_errors(monkeypatch: Any) -> None:
         )
 
 
+@pytest.mark.asyncio
+async def test_system_one_routes_arbitrary_ollama_decision_model_natively(
+    monkeypatch: Any,
+) -> None:
+    fake_client = _stub_native_endpoint(monkeypatch)
+    model = _model("ollama:custom-decision:1b", capabilities=["decision"])
+
+    result = await InferenceClient().system_one(model, TEV1_STATE, TEV1_QUESTIONS)
+
+    assert len(fake_client.instances) == 1
+    assert fake_client.instances[0].calls == [
+        (
+            "/v1/systemone",
+            {
+                "model": "custom-decision:1b",
+                "state": TEV1_STATE,
+                "questions": TEV1_QUESTIONS,
+            },
+        )
+    ]
+    assert json.loads(result.text) == TEV1_RESPONSE["answers"]
+
+
 # --- Inference: System 2 structured JSON fallback ---------------------------
 
 
@@ -221,6 +277,77 @@ async def test_system_one_falls_back_to_structured_json_chat(
     assert TEV1_QUESTIONS == json.loads(
         messages[1]["content"].split("QUESTIONS:\n", 1)[1].split("\n\nReturn", 1)[0]
     )
+
+
+@pytest.mark.asyncio
+async def test_system_one_chat_400_falls_back_to_native_for_undiscovered_model(
+    monkeypatch: Any,
+) -> None:
+    fake_client = _stub_native_endpoint(monkeypatch)
+    model = _model("ollama:custom-decision:1b")  # /api/show omitted "decision"
+    client = InferenceClient()
+
+    async def rejected_chat(
+        _model: DiscoveredModel,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        **_kwargs: Any,
+    ) -> InferenceResult:
+        raise RuntimeError(
+            "Inference request failed with 400: "
+            '{"error": "custom-decision:1b does not support chat"}'
+        )
+
+    monkeypatch.setattr(client, "stream", rejected_chat)
+
+    result = await client.system_one(model, TEV1_STATE, TEV1_QUESTIONS)
+
+    assert len(fake_client.instances) == 1
+    assert fake_client.instances[0].calls == [
+        (
+            "/v1/systemone",
+            {
+                "model": "custom-decision:1b",
+                "state": TEV1_STATE,
+                "questions": TEV1_QUESTIONS,
+            },
+        )
+    ]
+    assert json.loads(result.text) == TEV1_RESPONSE["answers"]
+
+
+@pytest.mark.asyncio
+async def test_system_one_chat_non_400_error_does_not_fall_back(
+    monkeypatch: Any,
+) -> None:
+    model = _model("ollama:custom-decision:1b")
+    client = InferenceClient()
+    native_calls: list[str] = []
+
+    async def failing_chat(
+        _model: DiscoveredModel,
+        state: str,
+        questions: dict[str, dict[str, Any]],
+        timeout_sec: float,
+    ) -> InferenceResult:
+        raise RuntimeError("Inference request failed with 500: does not support chat")
+
+    async def native(
+        model: DiscoveredModel,
+        state: str,
+        questions: dict[str, dict[str, Any]],
+        timeout_sec: float,
+    ) -> InferenceResult:
+        native_calls.append(model.id)
+        return InferenceResult(text="{}")
+
+    monkeypatch.setattr(client, "_system_one_chat", failing_chat)
+    monkeypatch.setattr(client, "_system_one_native", native)
+
+    with pytest.raises(RuntimeError, match="500"):
+        await client.system_one(model, TEV1_STATE, TEV1_QUESTIONS)
+
+    assert native_calls == []
 
 
 # --- Evaluator --------------------------------------------------------------
