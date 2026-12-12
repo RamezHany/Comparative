@@ -45,6 +45,14 @@ def estimate_tokens(text: str) -> int:
     return (len(text) + 3) // 4
 
 
+def _token_count(value: Any) -> int:
+    """Coerce a provider-reported token count to a non-negative integer."""
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _arguments(value: Any) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
@@ -186,6 +194,96 @@ class InferenceClient:
             result.tool_calls = parse_prompt_tool_calls(result.text)
             result.tool_mode = "prompt_fallback"
             return result
+
+    async def system_one(
+        self,
+        model: DiscoveredModel,
+        state: str,
+        questions: dict[str, dict[str, Any]],
+        *,
+        timeout_sec: float = 120.0,
+    ) -> InferenceResult:
+        """Answer System 1 decision questions natively or through a JSON chat prompt."""
+        if model.provider == "ollama" and "decision" in model.capabilities:
+            return await self._system_one_native(model, state, questions, timeout_sec)
+        return await self._system_one_chat(model, state, questions, timeout_sec)
+
+    async def _system_one_native(
+        self,
+        model: DiscoveredModel,
+        state: str,
+        questions: dict[str, dict[str, Any]],
+        timeout_sec: float,
+    ) -> InferenceResult:
+        """Use the native Ollama /v1/systemone endpoint for a decision model."""
+        payload = {"model": model.model_key, "state": state, "questions": questions}
+        started = time.perf_counter()
+        async with httpx.AsyncClient(
+            base_url=self.config.ollama_base_url, timeout=timeout_sec
+        ) as client:
+            response = await client.post("/v1/systemone", json=payload)
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"System 1 request failed with {response.status_code}"
+                )
+            body = response.json()
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        if not isinstance(body, Mapping):
+            body = {}
+        answers = body.get("answers")
+        if not isinstance(answers, Mapping):
+            answers = {}
+        usage = body.get("usage")
+        if not isinstance(usage, Mapping):
+            usage = {}
+        prompt_tokens = _token_count(usage.get("input_tokens"))
+        completion_tokens = _token_count(usage.get("output_tokens"))
+        text = json.dumps(answers, ensure_ascii=False)
+        tokens_per_sec = (
+            round(completion_tokens / (duration_ms / 1000.0), 2)
+            if completion_tokens > 0 and duration_ms > 0
+            else 0.0
+        )
+        return InferenceResult(
+            text=text,
+            ttft_ms=round(duration_ms, 2),
+            duration_ms=round(duration_ms, 2),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            tokens_per_sec=tokens_per_sec,
+            chunks=[text],
+        )
+
+    async def _system_one_chat(
+        self,
+        model: DiscoveredModel,
+        state: str,
+        questions: dict[str, dict[str, Any]],
+        timeout_sec: float,
+    ) -> InferenceResult:
+        """Ask a generative model for the same decisions as one clean JSON object."""
+        instruction = (
+            "You are a precise decision engine. Answer every question about the "
+            "provided state. Return a single JSON object and nothing else. Map each "
+            "question id to one decision object: "
+            '{"type": "noul", "noul": <probability from 0.0 to 1.0>}, '
+            '{"type": "choice", "choice": "<exact criterion key>"}, or '
+            '{"type": "score", "score": <number from 0 to N-1>}. '
+            "Do not use markdown fences or add explanations."
+        )
+        messages = [
+            {"role": "system", "content": instruction},
+            {
+                "role": "user",
+                "content": (
+                    f"STATE:\n{state}\n\n"
+                    f"QUESTIONS:\n{json.dumps(questions, ensure_ascii=False)}\n\n"
+                    "Return the JSON decision object now."
+                ),
+            },
+        ]
+        return await self.stream(model, messages, timeout_sec=timeout_sec)
 
     def _request_options(
         self,

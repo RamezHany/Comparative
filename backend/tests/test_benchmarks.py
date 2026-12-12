@@ -721,6 +721,36 @@ class _FakeInference:
             tokens_per_sec=200.0,
         )
 
+    async def system_one(
+        self,
+        model: DiscoveredModel,
+        state: str,
+        questions: dict[str, Any],
+        **_kwargs: Any,
+    ) -> InferenceResult:
+        self.calls.append(("task", model.id))
+        answers: dict[str, Any] = {}
+        for question_id, spec in questions.items():
+            decision_type = spec["type"]
+            if decision_type == "noul":
+                answers[question_id] = {"type": "noul", "noul": 0.99}
+            elif decision_type == "choice":
+                answers[question_id] = {
+                    "type": "choice",
+                    "choice": next(iter(spec.get("criteria", {}))),
+                }
+            else:
+                answers[question_id] = {"type": "score", "score": 0}
+        return InferenceResult(
+            text=json.dumps({"answers": answers}),
+            ttft_ms=5.0,
+            duration_ms=50.0,
+            prompt_tokens=10,
+            completion_tokens=0,
+            total_tokens=10,
+            tokens_per_sec=0.0,
+        )
+
 
 class _FakeSampler:
     def __init__(self, **_kwargs: Any) -> None:
@@ -780,12 +810,12 @@ async def test_runner_enforces_strict_sequential_model_execution(
         for call in calls[loads[1] + 1 : unloads[1]]
         if call[0] == "task"
     ]
-    assert len(tasks_after_first_load) == len(tasks_after_second_load) == 12
+    assert len(tasks_after_first_load) == len(tasks_after_second_load) == 15
     assert {call[1] for call in tasks_after_first_load} == {"ollama:model-a"}
     assert {call[1] for call in tasks_after_second_load} == {"ollama:model-b"}
 
     results = await runner.get_task_results(run_id)
-    assert len(results) == 16
+    assert len(results) == 22
     assert len({result["model_id"] for result in results}) == 2
     assert all(result["peak_vram_mb"] == 4200.0 for result in results)
 
@@ -887,6 +917,7 @@ def test_advisor_report_and_csv_exports() -> None:
         "best_ui_planning",
         "best_ideation",
         "best_multi_tool",
+        "best_system1_decisions",
         "fastest_model",
         "lightest_footprint",
     }
@@ -1001,8 +1032,8 @@ def test_benchmark_api_endpoints(api_client: TestClient, monkeypatch: Any) -> No
     suites_response = api_client.get("/api/benchmarks/suites")
     assert suites_response.status_code == 200
     suites_payload = suites_response.json()
-    assert suites_payload["total_tasks"] == 8
-    assert len(suites_payload["suites"]) == 4
+    assert suites_payload["total_tasks"] == 11
+    assert len(suites_payload["suites"]) == 5
 
     post_response = api_client.post(
         "/api/benchmarks/runs",
@@ -1123,8 +1154,9 @@ def test_suite_definitions_are_fixed_and_complete() -> None:
         "coding_engineering",
         "ideation",
         "multi_tool_orchestration",
+        "system1_decisions",
     ]
     tasks = [task for suite in SUITES for task in suite.tasks]
-    assert len(tasks) == 8
-    assert len({task.id for task in tasks}) == 8
+    assert len(tasks) == 11
+    assert len({task.id for task in tasks}) == 11
     assert all(task.prompt and task.title for task in tasks)
