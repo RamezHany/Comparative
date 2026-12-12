@@ -38,7 +38,12 @@ class BenchmarkEvent:
     data: dict[str, Any]
 
     def to_sse(self) -> str:
-        payload = {"event": self.event, "run_id": self.run_id, **self.data}
+        payload = {
+            "event": self.event,
+            "run_id": self.run_id,
+            "timestamp": self.timestamp,
+            "data": self.data,
+        }
         return (
             f"event: {self.event}\n"
             f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"

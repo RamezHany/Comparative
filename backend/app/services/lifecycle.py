@@ -186,15 +186,27 @@ class ModelLifecycleManager:
                     )
                 await asyncio.sleep(_POLL_INTERVAL_SEC)
         elif provider == "lmstudio":
+            server_ready = False
             try:
-                server_status = await run_lms("server", "status")
-            except (OSError, RuntimeError, asyncio.TimeoutError):
-                server_status = ""
-            if not any(
-                word in server_status.lower() for word in ("running", "started")
-            ):
-                await run_lms("server", "start")
-            await run_lms("load", model_key, "-y", "--auto", timeout_sec=timeout_sec)
+                await self._request(
+                    "GET",
+                    "/v1/models",
+                    base_url=self.config.lmstudio_base_url,
+                    timeout_sec=2.0,
+                )
+                server_ready = True
+            except (httpx.HTTPError, ValueError, OSError):
+                pass
+            if not server_ready:
+                try:
+                    server_status = await run_lms("server", "status")
+                except (OSError, RuntimeError, asyncio.TimeoutError):
+                    server_status = ""
+                if not any(
+                    word in server_status.lower() for word in ("running", "started")
+                ):
+                    await run_lms("server", "start")
+            await run_lms("load", model_key, "-y", timeout_sec=timeout_sec)
             while not any(
                 _matches_loaded_key(key, model_key)
                 for key in await self._lmstudio_loaded_keys()

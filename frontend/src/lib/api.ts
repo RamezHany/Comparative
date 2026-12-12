@@ -171,19 +171,50 @@ export function subscribeRunStream(
   const source = new EventSource(
     `${API_BASE}/api/benchmarks/runs/${encodeURIComponent(runId)}/stream`,
   );
+  let closed = false;
+  const terminalNames = new Set<BenchmarkEventName>([
+    "run_completed",
+    "run_failed",
+    "run_cancelled",
+  ]);
 
   for (const name of BENCHMARK_EVENT_NAMES) {
     source.addEventListener(name, (message) => {
       try {
-        const payload = JSON.parse((message as MessageEvent).data) as BenchmarkEvent;
-        onEvent({ ...payload, event: name });
+        const raw = JSON.parse((message as MessageEvent).data) as Record<
+          string,
+          unknown
+        >;
+        const nestedData =
+          raw.data && typeof raw.data === "object"
+            ? (raw.data as BenchmarkEvent["data"])
+            : (raw as BenchmarkEvent["data"]);
+        const normalized: BenchmarkEvent = {
+          event: name,
+          run_id: typeof raw.run_id === "string" ? raw.run_id : runId,
+          timestamp:
+            typeof raw.timestamp === "string"
+              ? raw.timestamp
+              : new Date().toISOString(),
+          data: nestedData,
+        };
+        if (terminalNames.has(name)) {
+          closed = true;
+          source.close();
+        }
+        onEvent(normalized);
       } catch {
         // Ignore malformed events; the next one still arrives.
       }
     });
   }
   if (onError) {
-    source.onerror = () => onError();
+    source.onerror = () => {
+      if (!closed) onError();
+    };
   }
-  return () => source.close();
+  return () => {
+    closed = true;
+    source.close();
+  };
 }

@@ -135,6 +135,25 @@ export default function LiveMonitorTab({
       const perModel = relevant.reduce((total, suite) => total + suite.task_count, 0);
       setTotalTasks((detail?.selected_models.length ?? 0) * perModel);
 
+      if (detail && detail.status !== "running") {
+        setTaskCards(
+          detail.task_results.map((row, idx) => ({
+            key: `${row.created_at}-${row.task_id}-${row.model_id}-${idx}`,
+            modelId: row.model_id,
+            taskId: row.task_id,
+            title: row.task_title ?? row.task_id,
+            score: row.score ?? 0,
+            maxScore: row.max_score ?? 0,
+            passed: Boolean(row.passed),
+            error: row.error,
+          })),
+        );
+        setPhaseIndex(4);
+        setTerminal(true);
+        setConnection("idle");
+        return;
+      }
+
       closeStream = subscribeRunStream(
         runId,
         (event) => {
@@ -148,6 +167,7 @@ export default function LiveMonitorTab({
         if (seenEvents.current.has(key)) return;
         seenEvents.current.add(key);
 
+        setConnection(TERMINAL_EVENTS.has(event.event) ? "idle" : "live");
         setEvents((previous) => [...previous, event]);
         switch (event.event) {
           case "model_loading":
