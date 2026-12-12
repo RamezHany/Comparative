@@ -91,7 +91,7 @@ class HealthResponse(BaseModel):
     """Basic service health payload."""
 
     status: str = "ok"
-    service: str = "local-llm-benchmark-backend"
+    service: str = "ai-local-bench-backend"
     timestamp: str = Field(default_factory=lambda: datetime.now().astimezone().isoformat())
 
 

@@ -1,4 +1,4 @@
-/* LocalBench landing page interactions. No dependencies, no build step. */
+/* AI Local Bench landing page interactions. No dependencies, no build step. */
 (function () {
   "use strict";
 

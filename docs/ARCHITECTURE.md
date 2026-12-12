@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the Local LLM Benchmark & Comparison Tool is put together. It covers the backend, frontend, storage, model lifecycle, telemetry, authentication, live progress, and the Hardware-Fit Model Finder.
+This document describes how AI Local Bench is put together. It covers the backend, frontend, storage, model lifecycle, telemetry, authentication, live progress, and the Hardware-Fit Model Finder.
 
 For the benchmark tasks and scoring rules, see [BENCHMARKS.md](BENCHMARKS.md).
 

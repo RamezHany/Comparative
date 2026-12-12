@@ -176,7 +176,7 @@ export default function Dashboard() {
             Observability Console
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
-            Local LLM Benchmark
+            AI Local Bench
           </h1>
           <p className="mt-1 text-xs text-muted">
             Strictly sequential evaluation of Ollama and LM Studio models across a fixed eight-task suite.
@@ -315,7 +315,7 @@ export default function Dashboard() {
       </div>
 
       <footer className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-3 font-mono text-[10px] text-muted/70">
-        <span>Local LLM Benchmark Console · English UI</span>
+        <span>AI Local Bench · English UI</span>
         <span>Telemetry refreshes every 2 s while live polling is enabled.</span>
       </footer>
     </main>

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve the Local LLM Benchmark & Comparison Tool. This project runs entirely on your own hardware against local Ollama and LM Studio servers, so contributions must keep discovery, telemetry, and results grounded in real data.
+Thanks for helping improve AI Local Bench (the Local LLM & System 1 Benchmark & Comparison Tool). This project runs entirely on your own hardware against local Ollama and LM Studio servers, so contributions must keep discovery, telemetry, and results grounded in real data.
 
 Everything in this repository is in English, including code, UI labels, prompts, reports, comments, tests, and documentation.
 

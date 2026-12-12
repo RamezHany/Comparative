@@ -1,8 +1,8 @@
 # Usage Guide
 
-This manual is for people who want to run the Local LLM Benchmark & Comparison Tool on their own machine. It explains how to install and start the model providers, configure the optional login, launch the dashboard, check whether models fit in memory, run benchmarks, recover a run after closing the browser tab, read the advisor and tool traces, and export CSV reports.
+This manual is for people who want to run AI Local Bench on their own machine. It explains how to install and start the model providers, configure the optional login, launch the dashboard, check whether models fit in memory, run benchmarks, recover a run after closing the browser tab, read the advisor and tool traces, and export CSV reports.
 
-Everything runs locally. The tool reads live model and hardware data and never uses a hardcoded model list or invented telemetry. For implementation details, see [CODE_REFERENCE.md](CODE_REFERENCE.md); for the task definitions and rubrics, see [BENCHMARKS.md](BENCHMARKS.md). A hosted overview is available at <https://ramezhany.github.io/LocalBench/>.
+Everything runs locally. The tool reads live model and hardware data and never uses a hardcoded model list or invented telemetry. For implementation details, see [CODE_REFERENCE.md](CODE_REFERENCE.md); for the task definitions and rubrics, see [BENCHMARKS.md](BENCHMARKS.md). A hosted overview is available at <https://ramezhany.github.io/ai-local-bench/>.
 
 ## 1. What you need
 

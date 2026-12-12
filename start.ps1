@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-Starts the Local LLM Benchmark & Comparison Tool backend and frontend together.
+Starts the AI Local Bench backend and frontend together.
 
 .DESCRIPTION
 Launches the FastAPI backend on 127.0.0.1:8000 and the Next.js frontend on

@@ -1,4 +1,4 @@
-# Repository Guidelines — Local LLM Benchmark & Comparison Tool
+# Repository Guidelines — AI Local Bench
 
 ## Project Overview
 A full-stack local LLM benchmarking and comparison dashboard for **Ollama** and **LM Studio**.

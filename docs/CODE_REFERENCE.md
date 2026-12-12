@@ -1,6 +1,6 @@
 # Code Reference
 
-This is the developer reference for the Local LLM Benchmark & Comparison Tool. Every module, class, function, endpoint, setting, and file path below is taken from the source tree in this repository. For the high-level design, see [ARCHITECTURE.md](ARCHITECTURE.md); for task definitions and scoring rules, see [BENCHMARKS.md](BENCHMARKS.md); for the end-user manual, see [USAGE_GUIDE.md](USAGE_GUIDE.md).
+This is the developer reference for AI Local Bench. Every module, class, function, endpoint, setting, and file path below is taken from the source tree in this repository. For the high-level design, see [ARCHITECTURE.md](ARCHITECTURE.md); for task definitions and scoring rules, see [BENCHMARKS.md](BENCHMARKS.md); for the end-user manual, see [USAGE_GUIDE.md](USAGE_GUIDE.md).
 
 The repository is split into a Python backend (`backend/app/`) and a Next.js frontend (`frontend/src/`). All code, labels, prompts, reports, and tests are written in English.
 
@@ -396,7 +396,7 @@ UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `W
 
 ### `backend/app/main.py`
 
-Creates `app = FastAPI(title="Local LLM Benchmark API", version="0.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and all methods/headers. Both `router` and `finder_router` are included.
+Creates `app = FastAPI(title="AI Local Bench API", version="0.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and all methods/headers. Both `router` and `finder_router` are included.
 
 ---
 
