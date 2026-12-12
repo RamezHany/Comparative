@@ -404,7 +404,7 @@ UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `W
 
 ### `backend/app/main.py`
 
-Creates `app = FastAPI(title="AI Local Bench API", version="0.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and all methods/headers. Both `router` and `finder_router` are included.
+Creates `app = FastAPI(title="AI Local Bench API", version="1.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and all methods/headers. Both `router` and `finder_router` are included.
 
 ---
 

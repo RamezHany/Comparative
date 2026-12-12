@@ -148,6 +148,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 - [Usage Guide](docs/USAGE_GUIDE.md): provider setup, local login, launching the app, the Hardware-Fit Model Finder, benchmark runs and reconnection, the advisor, tool traces, and CSV exports.
 - [Architecture](docs/ARCHITECTURE.md): components, memory lifecycle, telemetry, sessions, run recovery, and the finder.
 - [Benchmarks](docs/BENCHMARKS.md): the six suites, fourteen tasks, and deterministic 0 to 100 scoring.
+- [Changelog](CHANGELOG.md): release history and summary of changes across versions.
 - [Contributing](CONTRIBUTING.md): setup, coding standards, pull request workflow, and gates.
 - [Security](SECURITY.md): credential handling and private vulnerability reporting.
 - [Code of Conduct](CODE_OF_CONDUCT.md): community standards based on Contributor Covenant 2.1.
