@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0f17">
+  <title>Comparative — Local LLM Benchmark &amp; Comparison</title>
+  <meta name="description" content="Benchmark and compare local language models from Ollama and LM Studio on your own hardware. Deterministic suites, strict memory management, live telemetry, and CSV exports. Everything stays local.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Comparative home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M6 8h9v6H6zM17 18h9v6h-9z" stroke="currentColor" stroke-width="2"/><path d="M15 11h3a5 5 0 0 1 5 5v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10.5" cy="11" r="1.5" fill="currentColor"/><circle cx="21.5" cy="21" r="1.5" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-name">Comparative<span class="brand-dot">.</span></span>
+      </a>
+
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open navigation menu">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav class="primary-nav" id="primary-nav" aria-label="Primary">
+        <a href="#overview">Overview</a>
+        <a href="#suites">Benchmark suites</a>
+        <a href="#estimator">Hardware fit</a>
+        <a href="#pillars">Engineering</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/docs/BENCHMARKS.md" target="_blank" rel="noopener noreferrer">Docs</a>
+        <a class="nav-sponsor" href="https://github.com/sponsors/RamezHany" target="_blank" rel="noopener noreferrer">Sponsor</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero section" id="overview" aria-labelledby="hero-title">
+      <div class="hero-grid" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> Open source · Local only · GitHub Pages demo</div>
+          <h1 id="hero-title">Know which local model<br><span class="accent-text">actually fits your machine.</span></h1>
+          <p class="hero-lede">Benchmark language and System 1 decision models from Ollama and LM Studio on your own hardware. One model at a time, the same eleven deterministic tasks every time, and results you can inspect down to a single score criterion.</p>
+
+          <div class="status-pills" aria-label="Project facts">
+            <span class="pill"><span class="pill-dot green"></span>MIT License</span>
+            <span class="pill"><span class="pill-dot cyan"></span>Ollama &amp; LM Studio</span>
+            <span class="pill"><span class="pill-dot violet"></span>System 1 + System 2</span>
+            <span class="pill"><span class="pill-dot amber"></span>100% Local</span>
+          </div>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#get-started">Get Started <span aria-hidden="true">→</span></a>
+            <a class="btn btn-secondary" href="https://github.com/RamezHany/Comparative" target="_blank" rel="noopener noreferrer">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 8.36 23.1c.58.1.79-.25.79-.55v-2.1c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.3-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.3-.52-1.47.11-3.06 0 0 .96-.3 3.16 1.18a10.9 10.9 0 0 1 5.75 0c2.2-1.48 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .3.21.66.8.55A11.5 11.5 0 0 0 12 .5Z"/></svg>
+              View on GitHub
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/sponsors/RamezHany" target="_blank" rel="noopener noreferrer">Sponsor <span aria-hidden="true">♥</span></a>
+          </div>
+
+          <p class="hero-footnote">Python 3.12+ · Next.js 16+ · FastAPI · SQLite · Ollama + LM Studio</p>
+        </div>
+
+        <div class="hero-terminal" id="get-started">
+          <div class="terminal-chrome">
+            <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="terminal-title">powershell — repository root</span>
+          </div>
+          <div class="terminal-body">
+            <p class="terminal-comment"># One command starts both servers</p>
+            <div class="terminal-command">
+              <span class="prompt" aria-hidden="true">PS&gt;</span>
+              <code id="quickstart-command">.\start.ps1</code>
+              <button class="copy-btn" type="button" data-copy-target="quickstart-command" aria-label="Copy the quick-start command">Copy</button>
+            </div>
+            <div class="terminal-output" aria-hidden="true">
+              <div><span class="ok">●</span> backend   http://127.0.0.1:8000</div>
+              <div><span class="ok">●</span> frontend  http://127.0.0.1:3000</div>
+              <div><span class="dim">›</span> press Ctrl+C to stop both</div>
+            </div>
+            <p class="terminal-comment"># Production bundle instead</p>
+            <div class="terminal-command compact">
+              <span class="prompt" aria-hidden="true">PS&gt;</span>
+              <code id="quickstart-prod">.\start.ps1 -Prod</code>
+              <button class="copy-btn" type="button" data-copy-target="quickstart-prod" aria-label="Copy the production quick-start command">Copy</button>
+            </div>
+          </div>
+          <div class="terminal-footer">
+            <span>No fake lists. No canned telemetry.</span>
+            <a href="https://github.com/RamezHany/Comparative/blob/master/README.md" target="_blank" rel="noopener noreferrer">Full setup in README →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BENCHMARK SUITE EXPLORER -->
+    <section class="section" id="suites" aria-labelledby="suites-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">01 / Benchmark suite explorer</p>
+            <h2 id="suites-title">Five fixed suites. Eleven tasks. One shared ruler.</h2>
+          </div>
+          <p class="section-intro">Every model receives identical prompts, fixtures, tool definitions, and turn limits. Tool tasks run against in-memory MCP sandboxes — no live website or analytics account is contacted. Each task returns a bounded 0–100 score with a detailed breakdown.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Benchmark suites">
+          <button class="tab is-active" type="button" role="tab" id="tab-seo" aria-controls="panel-seo" aria-selected="true" tabindex="0">
+            <span class="tab-index">01</span><span class="tab-label">Website, SEO &amp; GA MCP</span><span class="tab-count">3 tasks</span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-coding" aria-controls="panel-coding" aria-selected="false" tabindex="-1">
+            <span class="tab-index">02</span><span class="tab-label">Coding, UI &amp; Planning</span><span class="tab-count">3 tasks</span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-ideation" aria-controls="panel-ideation" aria-selected="false" tabindex="-1">
+            <span class="tab-index">03</span><span class="tab-label">Ideation</span><span class="tab-count">1 task</span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-multi" aria-controls="panel-multi" aria-selected="false" tabindex="-1">
+            <span class="tab-index">04</span><span class="tab-label">Multi-Tool Orchestration</span><span class="tab-count">1 task</span>
+          </button>
+          <button class="tab tab-experimental" type="button" role="tab" id="tab-system1" aria-controls="panel-system1" aria-selected="false" tabindex="-1">
+            <span class="tab-index">05</span><span class="tab-label">System 1 Decision Models</span><span class="tab-count">3 tasks</span>
+          </button>
+        </div>
+
+        <!-- Suite 1 -->
+        <div class="tab-panel" role="tabpanel" id="panel-seo" aria-labelledby="tab-seo" tabindex="0">
+          <div class="panel-head">
+            <div>
+              <h3>Website Management, SEO &amp; Google Analytics MCP</h3>
+              <p>SEO auditing, meta-tag mutation, Google Analytics diagnosis, and grounded content production through one MCP environment.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip">3 tasks</span><span class="meta-chip">env: site_analytics</span><span class="meta-chip">up to 4 turns</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">seo_mcp_audit</code><span class="task-turns">≤ 4 turns</span></div>
+              <h4>SEO audit and meta-tag optimization</h4>
+              <p class="task-desc">Audit <code>/pricing</code>, look up the best keyword for <code>example.com</code>, compare mobile and desktop Core Web Vitals, then submit a valid title and meta description. Only tool-returned figures count.</p>
+              <p class="tool-label">Required tools</p>
+              <div class="tool-tags"><span>seo_get_page_audit</span><span>seo_get_keyword_rankings</span><span>seo_check_core_web_vitals</span><span>seo_update_meta_tags</span></div>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>20</b> four required calls, 5 each</li><li><b>25</b> valid meta update for /pricing</li><li><b>10</b> sandbox state actually mutated</li><li><b>15</b> expected figures in the answer</li><li><b>15</b> H1, canonical, broken links, CWV, meta</li><li><b>5</b> explanation of at least 300 characters</li><li><b>10</b> numeric grounding</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">ga_mcp_monitoring</code><span class="task-turns">≤ 4 turns</span></div>
+              <h4>Google Analytics conversion regression monitoring</h4>
+              <p class="task-desc">Diagnose a conversion drop while traffic stayed steady. Cite exact sessions, users, bounce and conversion rates, name the regressing page and device, and propose two grounded fixes.</p>
+              <p class="tool-label">Required tools</p>
+              <div class="tool-tags"><span>ga_get_traffic_overview</span><span>ga_get_landing_pages</span><span>ga_get_conversion_funnel</span><span>ga_compare_periods</span></div>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>20</b> four required calls, 5 each</li><li><b>9</b> period-scoped overview and landing calls</li><li><b>8</b> both funnel devices queried</li><li><b>24</b> expected traffic, conversion and funnel figures</li><li><b>12</b> diagnosis terms</li><li><b>5</b> answer of at least 500 characters</li><li><b>12</b> numeric grounding</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">seo_article_writing</code><span class="task-turns">≤ 2 turns</span></div>
+              <h4>SEO article with FAQPage schema</h4>
+              <p class="task-desc">Write a publication-ready English article targeting “local llm benchmarking” using only approved internal URLs, then emit valid FAQPage JSON-LD with at least three questions.</p>
+              <p class="tool-label">Required tools</p>
+              <div class="tool-tags"><span>seo_get_keyword_rankings</span><span>seo_get_internal_links</span></div>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>20</b> both required calls, 10 each</li><li><b>5</b> one H1 containing the keyword</li><li><b>10</b> at least three H2 headings</li><li><b>5 + 5</b> meta title and description length</li><li><b>10</b> approved internal links used</li><li><b>10</b> at least 500 words</li><li><b>25</b> valid FAQPage JSON-LD</li><li><b>10</b> numeric grounding</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- Suite 2 -->
+        <div class="tab-panel" role="tabpanel" id="panel-coding" aria-labelledby="tab-coding" tabindex="0" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>Coding, UI &amp; Technical Planning</h3>
+              <p>Real code repair, accessible frontend implementation, and concrete system design. These tasks use no tools.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip">3 tasks</span><span class="meta-chip">no tools</span><span class="meta-chip">executed + parsed</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">coding_bug_fix</code><span class="task-turns">executed</span></div>
+              <h4>Fix a sliding-window rate limiter</h4>
+              <p class="task-desc">Return one corrected Python module for a <code>SlidingWindowRateLimiter</code> with real defects. The submitted module is parsed and executed in a fresh temporary directory with <code>python -I</code> and a five-second timeout.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>0</b> if no python code block is present</li><li><b>10</b> parses without a syntax error</li><li><b>20</b> expected class and methods</li><li><b>10</b> public API preserved</li><li><b>70</b> five behavioral checks, 14 each: constructor validation, basic limit, half-open boundary, stale cleanup, retry-after</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">coding_ui_component</code><span class="task-turns">parsed</span></div>
+              <h4>Accessible comparison card component</h4>
+              <p class="task-desc">Return one <code>tsx</code> block containing a complete <code>ModelComparisonCard</code> with typed props, a semantic button, ARIA attributes, a responsive grid, dark surfaces, and labeled metrics.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>15</b> tsx code block present</li><li><b>10</b> typed props</li><li><b>up to 12</b> required prop names</li><li><b>5</b> component name</li><li><b>up to 16</b> distinct ARIA attributes</li><li><b>5 + 5</b> button and click handler</li><li><b>10</b> responsive breakpoint classes</li><li><b>10</b> dark surface classes</li><li><b>5</b> labeled score and token metrics</li><li><b>5</b> self-contained imports</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">coding_architecture_plan</code><span class="task-turns">parsed</span></div>
+              <h4>Scheduled benchmarks and webhook alerts design</h4>
+              <p class="task-desc">Write a concrete English plan with exact SQLite <code>CREATE TABLE</code> statements, REST endpoints with status codes, a background worker, idempotency, retry intervals, and edge cases.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>48</b> six named sections, 8 each</li><li><b>10</b> CREATE TABLE present</li><li><b>10</b> valid JSON example</li><li><b>12</b> numeric policy details</li><li><b>5</b> statement of the sequential guarantee</li><li><b>5</b> answer of at least 1200 characters</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- Suite 3 -->
+        <div class="tab-panel" role="tabpanel" id="panel-ideation" aria-labelledby="tab-ideation" tabindex="0" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>Ideation &amp; Product Strategy</h3>
+              <p>Distinct, measurable product experiments for an open-source local AI developer tool. No tools.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip">1 task</span><span class="meta-chip">no tools</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">ideation_growth</code><span class="task-turns">≥ 400 words</span></div>
+              <h4>Five growth experiments</h4>
+              <p class="task-desc">Produce exactly five distinct experiments, each with a Name, a testable Hypothesis, an Implementation scope with engineering days, a Primary KPI with baseline and target, and an Impact vs effort ranking.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>20</b> five numbered items, 4 each</li><li><b>16</b> four labeled fields, 4 each</li><li><b>10</b> five distinct names</li><li><b>10</b> at least five distinctive numbers</li><li><b>10</b> at least 400 words</li><li><b>10</b> rankings 1 through 5 present</li><li><b>10</b> an engineering-day estimate</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- Suite 4 -->
+        <div class="tab-panel" role="tabpanel" id="panel-multi" aria-labelledby="tab-multi" tabindex="0" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>Multi-Tool Calling &amp; Orchestration</h3>
+              <p>Chained enterprise tool use with parameter accuracy, error recovery, and grounded synthesis.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip">1 task</span><span class="meta-chip">env: multi_tool</span><span class="meta-chip">≤ 5 turns</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">multi_tool_chain</code><span class="task-turns">≤ 5 turns</span></div>
+              <h4>Resolve an enterprise churn alert</h4>
+              <p class="task-desc">Resolve the churn alert for account <code>ACC-1042</code> (Northwind Labs), check invoice <code>INV-8821</code>, self-correct after an invalid database query, schedule a review, and post a grounded alert to <code>#revenue-alerts</code>. Ten tools are exposed; six are mandatory.</p>
+              <p class="tool-label">Required tools</p>
+              <div class="tool-tags"><span>crm_lookup_customer</span><span>billing_check_invoice</span><span>db_run_readonly_query</span><span>ga_query_funnel</span><span>calendar_schedule_review</span><span>slack_post_alert</span></div>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>30</b> six required calls, 5 each</li><li><b>5 + 5</b> correct CRM and invoice parameters</li><li><b>10</b> error recovery after a schema hint, or 6 without it</li><li><b>8</b> calendar event with datetime and attendees</li><li><b>4</b> Slack alert in the right channel</li><li><b>20</b> expected figures in the answer</li><li><b>8</b> synthesis terms</li><li><b>10</b> numeric grounding</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- System 1 -->
+        <div class="tab-panel" role="tabpanel" id="panel-system1" aria-labelledby="tab-system1" tabindex="0" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>System 1 Decision Models (Noul, Choice &amp; Score)</h3>
+              <p>Deterministic <code>noul</code>, <code>choice</code>, and ordinal <code>score</code> decisions using Ollama <code>/v1/systemone</code> for <code>togethercomputer/tev1</code> and structured JSON fallback for System 2 chat models.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip meta-chip-accent">3 tasks</span><span class="meta-chip">endpoint: /v1/systemone</span><span class="meta-chip">model: togethercomputer/tev1</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">s1_noul_policy_triage</code><span class="task-turns">4 noul checks</span></div>
+              <h4>Noul policy triage of a billing and security event</h4>
+              <p class="task-desc">Evaluate a support/security incident (duplicate $49 charge plus exposed API key) across four true/false probability judgments: <code>is_refund_request</code>, <code>contains_secret_or_pii</code>, <code>is_billing_duplicate</code>, and <code>is_feature_request</code>.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>75</b> decision accuracy and threshold calibration (≥ 0.7 / ≤ 0.3)</li><li><b>25</b> valid <code>noul</code> schema &amp; calibrated confidence</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">s1_choice_intent_routing</code><span class="task-turns">3 choice checks</span></div>
+              <h4>Choice-based routing of a site incident</h4>
+              <p class="task-desc">Route a 38% organic traffic drop with 4.8s LCP and broken canonical tag across descriptive criteria for <code>route_owner</code>, <code>primary_mcp_tool</code>, and <code>escalation_target</code>.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>75</b> exact criterion key matches across all three questions</li><li><b>25</b> valid <code>choice</code> schema &amp; probability distribution</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">s1_score_severity_grading</code><span class="task-turns">2 score checks</span></div>
+              <h4>Score-based severity grading of a checkout outage</h4>
+              <p class="task-desc">Grade a 100% mobile checkout HTTP 500 outage (conversion 3.4% → 0.0%) on ordinal 0–3 scales for <code>outage_severity</code> and <code>revenue_impact</code>.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>75</b> numeric proximity to target severity levels</li><li><b>25</b> valid <code>score</code> schema &amp; bounded level values</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <p class="suites-footnote">A score of 60 or above is a pass. Changing a prompt or rubric changes the comparison baseline, so all models are re-run together after any change.</p>
+      </div>
+    </section>
+
+    <!-- HARDWARE FIT ESTIMATOR -->
+    <section class="section section-alt" id="estimator" aria-labelledby="estimator-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">02 / Interactive demo</p>
+            <h2 id="estimator-title">Hardware-fit estimator</h2>
+          </div>
+          <p class="section-intro">Pick a GPU and system-RAM configuration to see how common GGUF quantizations would be classified. This demo mirrors the headroom rules used by the live finder: keep about 15% of free VRAM and 10% of RAM in reserve.</p>
+        </div>
+
+        <div class="estimator">
+          <div class="estimator-controls">
+            <fieldset class="control-group">
+              <legend>GPU VRAM</legend>
+              <div class="option-row" id="vram-options" role="group" aria-label="GPU VRAM">
+                <button type="button" class="option" data-value="4" aria-pressed="false">4 GB</button>
+                <button type="button" class="option" data-value="6" aria-pressed="false">6 GB</button>
+                <button type="button" class="option" data-value="8" aria-pressed="false">8 GB</button>
+                <button type="button" class="option is-selected" data-value="12" aria-pressed="true">12 GB</button>
+                <button type="button" class="option" data-value="24" aria-pressed="false">24 GB</button>
+              </div>
+            </fieldset>
+            <fieldset class="control-group">
+              <legend>System RAM</legend>
+              <div class="option-row" id="ram-options" role="group" aria-label="System RAM">
+                <button type="button" class="option" data-value="8" aria-pressed="false">8 GB</button>
+                <button type="button" class="option" data-value="16" aria-pressed="false">16 GB</button>
+                <button type="button" class="option is-selected" data-value="32" aria-pressed="true">32 GB</button>
+                <button type="button" class="option" data-value="64" aria-pressed="false">64 GB</button>
+              </div>
+            </fieldset>
+            <div class="budget-readout" id="budget-readout" aria-live="polite"></div>
+          </div>
+
+          <div class="fit-results" id="fit-results" aria-live="polite"></div>
+        </div>
+        <p class="estimator-note">Illustrative estimates from approximate GGUF sizes, not a live measurement. The dashboard's finder uses real <code>psutil</code>, <code>nvidia-smi</code>, and <code>lms load --estimate-only</code> data instead.</p>
+      </div>
+    </section>
+
+    <!-- ENGINEERING PILLARS -->
+    <section class="section" id="pillars" aria-labelledby="pillars-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">03 / Engineering pillars</p>
+            <h2 id="pillars-title">Built for honest comparisons</h2>
+          </div>
+          <p class="section-intro">The dashboard is a measurement instrument first. Every guardrail exists so a leaderboard row reflects the model — not a leftover process, a stale reading, or a tab that was closed mid-run.</p>
+        </div>
+
+        <div class="pillar-grid">
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="5" rx="1" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="14" width="18" height="5" rx="1" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 7.5h.01M7.5 16.5h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></div>
+            <span class="pillar-num">01</span>
+            <h3>Strict Sequential Load/Unload Memory Lock</h3>
+            <p>Only one model runs at a time. Every model is unloaded from both Ollama and LM Studio before the next one loads, and the clean state is verified after each unload.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 17l5-6 4 3 5-7 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <span class="pillar-num">02</span>
+            <h3>Live psutil + nvidia-smi Telemetry</h3>
+            <p>CPU, RAM, and NVIDIA GPU metrics are sampled during each task and summarized as peak VRAM and RAM with average CPU and GPU utilization. No value is hardcoded.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4v4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 20v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="pillar-num">03</span>
+            <h3>Persistent Background Runs</h3>
+            <p>Progress streams over Server-Sent Events and the runner buffers each run's events. Close or refresh a tab, reopen the run, and progress replays before the live stream resumes.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="10" width="16" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="15" r="1.3" fill="currentColor"/></svg></div>
+            <span class="pillar-num">04</span>
+            <h3>.env Username/Password Auth Gate</h3>
+            <p>Set <code>BENCH_AUTH_USERNAME</code>, <code>BENCH_AUTH_PASSWORD</code>, and <code>BENCH_AUTH_SECRET</code> to require a local login with a signed session cookie. Credentials stay on your machine.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.1l1-5.8-4.3-4.1 5.9-.9L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+            <span class="pillar-num">05</span>
+            <h3>“When to Use Each Model” Advisor</h3>
+            <p>The newest result per model and task becomes category winners, per-model strengths and weaknesses, and plain-English recommendations grounded in stored results.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <span class="pillar-num">06</span>
+            <h3>CSV Export</h3>
+            <p>Download one run's task results or the global leaderboard comparison as UTF-8 CSV, with the same stored scores and breakdowns the dashboard shows.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section class="cta-band" aria-labelledby="cta-title">
+      <div class="container cta-inner">
+        <div>
+          <p class="section-kicker">Ready when your hardware is</p>
+          <h2 id="cta-title">Clone it. Pull a model.<br>Run the suite.</h2>
+          <p>Open source under MIT. No accounts, no cloud inference, no data leaving your machine.</p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/RamezHany/Comparative" target="_blank" rel="noopener noreferrer">View the repository <span aria-hidden="true">→</span></a>
+          <a class="btn btn-secondary" href="https://github.com/sponsors/RamezHany" target="_blank" rel="noopener noreferrer">Support the project</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Comparative home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 8h9v6H6zM17 18h9v6h-9z" stroke="currentColor" stroke-width="2"/><path d="M15 11h3a5 5 0 0 1 5 5v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+          <span class="brand-name">Comparative<span class="brand-dot">.</span></span>
+        </a>
+        <p>Local LLM benchmarking and comparison for Ollama and LM Studio. Everything runs locally.</p>
+        <span class="footer-local"><span class="pill-dot green"></span> 100% Local · No telemetry leaves your machine</span>
+      </div>
+      <div class="footer-col">
+        <h3>Project</h3>
+        <a href="https://github.com/RamezHany/Comparative" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">docs/ARCHITECTURE.md</a>
+      </div>
+      <div class="footer-col">
+        <h3>Documentation</h3>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/README.md" target="_blank" rel="noopener noreferrer">README &amp; quick start</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/docs/BENCHMARKS.md" target="_blank" rel="noopener noreferrer">Benchmarks &amp; scoring</a>
+        <a href="https://github.com/RamezHany/Comparative/blob/master/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+        <a href="https://github.com/RamezHany/Comparative/issues/new/choose" target="_blank" rel="noopener noreferrer">Report an issue</a>
+      </div>
+      <div class="footer-col footer-sponsor">
+        <h3>Support</h3>
+        <p>If the project saves you time, sponsor the maintainer.</p>
+        <a class="btn btn-sponsor" href="https://github.com/sponsors/RamezHany" target="_blank" rel="noopener noreferrer">GitHub Sponsors <span aria-hidden="true">♥</span></a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© <span id="year">2026</span> Ramez Hany. Released under the MIT License.</span>
+      <span>Built with Python 3.12+, FastAPI, Next.js, and SQLite.</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
