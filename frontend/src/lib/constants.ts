@@ -9,6 +9,9 @@ export const CATEGORY_KEYS = [
   "planning",
   "ideation",
   "multi_tool",
+  "system1_noul",
+  "system1_choice",
+  "system1_score",
 ] as const;
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -20,6 +23,10 @@ export const CATEGORY_LABELS: Record<string, string> = {
   planning: "Technical planning",
   ideation: "Ideation",
   multi_tool: "Multi-tool calling",
+  system1_noul: "System 1 · Noul (True/False)",
+  system1_choice: "System 1 · Choice Routing",
+  system1_score: "System 1 · Score Grading",
+  system1_decisions: "System 1 Decisions",
   seo_analytics_mcp: "SEO & GA MCP",
   ui_planning: "UI & planning",
   uncategorized: "General",
@@ -43,6 +50,7 @@ export const WINNER_CARDS: WinnerCardDefinition[] = [
   { key: "best_ui_planning", title: "Best for UI & Planning", caption: "Accessible UI and architecture", unit: "score" },
   { key: "best_ideation", title: "Best for Ideation", caption: "Distinct growth experiments", unit: "score" },
   { key: "best_multi_tool", title: "Best for Multi-Tool Calling", caption: "Chained enterprise tool use", unit: "score" },
+  { key: "best_system1_decisions", title: "Best for System 1 Decisions", caption: "Noul, choice routing, severity grading", unit: "score" },
   { key: "fastest_model", title: "Fastest Throughput", caption: "Highest average tokens/s", unit: "speed" },
   { key: "lightest_footprint", title: "Lightest Memory Footprint", caption: "Lowest peak VRAM/RAM", unit: "memory" },
 ];

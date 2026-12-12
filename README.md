@@ -4,6 +4,8 @@ Benchmark and compare local language models on your own hardware. This dashboard
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
+Live GitHub Pages landing page: [ramezhany.github.io/Comparative](https://ramezhany.github.io/Comparative/).
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
 ![Next.js 16+](https://img.shields.io/badge/Next.js-16%2B-black.svg)
@@ -19,6 +21,7 @@ Everything runs locally. No model list, telemetry value, or benchmark result is 
 - **Persistent Background Runs across tab closures.** Progress streams over Server-Sent Events. The runner buffers each run's events, so closing or refreshing a tab and reopening the run replays progress and resumes the live stream.
 - **`.env` Username/Password Protection.** Set `BENCH_AUTH_USERNAME`, `BENCH_AUTH_PASSWORD`, and `BENCH_AUTH_SECRET` to require a local login with a signed session.
 - **4 Fixed Suites / 8 Tasks.** The same prompts, fixtures, and tool sandboxes for every model, covering SEO and Google Analytics MCP, coding and technical planning, ideation, and multi-tool orchestration.
+- **System 1 and System 2 Coverage.** Alongside System 2 generative models evaluated through the provider chat APIs, the tool targets System 1 Decision Models such as `togethercomputer/tev1`, pulled with `ollama pull tev1` and served by Ollama at `/v1/systemone`. See the [Usage Guide](docs/USAGE_GUIDE.md) for provider setup.
 - **Hardware Telemetry.** Live CPU, RAM, and NVIDIA GPU metrics from `psutil` and `nvidia-smi`, sampled during each task and summarized as peak VRAM and RAM with average CPU and GPU utilization.
 - **"When to Use Each Model" Advisor.** Aggregates the newest result per model and task into category winners, per-model strengths and weaknesses, and plain-English recommendations.
 - **CSV Export.** Download one run's task results or the global leaderboard comparison as UTF-8 CSV.
@@ -138,11 +141,17 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 
 ## Documentation
 
+- [Code Reference](docs/CODE_REFERENCE.md): backend and frontend module maps, public classes, endpoints, settings, SQLite tables, and step-by-step developer guides.
+- [Usage Guide](docs/USAGE_GUIDE.md): provider setup, local login, launching the app, the Hardware-Fit Model Finder, benchmark runs and reconnection, the advisor, tool traces, and CSV exports.
 - [Architecture](docs/ARCHITECTURE.md): components, memory lifecycle, telemetry, sessions, run recovery, and the finder.
 - [Benchmarks](docs/BENCHMARKS.md): the four suites, eight tasks, and deterministic 0 to 100 scoring.
 - [Contributing](CONTRIBUTING.md): setup, coding standards, pull request workflow, and gates.
 - [Security](SECURITY.md): credential handling and private vulnerability reporting.
 - [Code of Conduct](CODE_OF_CONDUCT.md): community standards based on Contributor Covenant 2.1.
+
+## Project Naming & GitHub Topics
+
+The repository is named **Comparative** to reflect its purpose: comparing local models on a single machine. Suggested GitHub topics for discovery are `ollama`, `lm-studio`, `local-llm`, `llm-benchmark`, `model-comparison`, `hardware-telemetry`, `fastapi`, `nextjs`, `mcp`, and `system1`.
 
 ## Verification
 
@@ -162,7 +171,7 @@ npm --prefix frontend run build
 - `backend/data/benchmarks.db`: SQLite results database, created on first run.
 - `frontend/`: Next.js dashboard.
 - `start.ps1`: Windows launcher for both servers.
-- `docs/`: architecture and benchmark documentation.
+- `docs/`: architecture, benchmarks, code reference, and usage guide documentation.
 
 ## Sponsorship & Support
 
