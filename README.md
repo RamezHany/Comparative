@@ -13,7 +13,8 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 ![Next.js 16+](https://img.shields.io/badge/Next.js-16%2B-black.svg)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009485.svg)
 ![Ollama & LM Studio](https://img.shields.io/badge/Providers-Ollama%20%26%20LM%20Studio-lightgrey.svg)
-[![Sponsor this project](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa.svg)](.github/FUNDING.yml)
+[![Sponsor this project](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa.svg)](https://github.com/sponsors/RamezHany)
+<a href="https://github.com/RamezHany/ai-local-bench"><img src="https://img.shields.io/badge/Star-on%20GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="Star on GitHub"/></a>
 
 ## Key Features
 
