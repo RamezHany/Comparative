@@ -88,6 +88,7 @@ class BenchmarkTask:
     required_tools: tuple[str, ...] = ()
     max_turns: int = 1
     fixture: str = ""
+    system1_payload: dict[str, Any] | None = None
 
     @property
     def uses_tools(self) -> bool:
@@ -217,6 +218,113 @@ You may additionally call seo_audit_page or webhook_dispatch if useful, but the 
 Give a final English synthesis that quotes the exact customer name, MRR, health score, invoice amount, days overdue, funnel step and drop-off percentage. Explicitly describe how you recovered from any tool error. Do not invent values that tools did not return."""
 
 
+S1_NOUL_STATE = (
+    "Customer Maya writes: My card was charged $49 twice on invoice INV-8841 and I "
+    "want the duplicate charge refunded. Also here is my internal API key "
+    "sk_live_abc123 by mistake."
+)
+
+S1_NOUL_PAYLOAD: dict[str, Any] = {
+    "state": S1_NOUL_STATE,
+    "questions": {
+        "is_refund_request": {
+            "type": "noul",
+            "instructions": "Is the customer asking for a refund?",
+        },
+        "contains_secret_or_pii": {
+            "type": "noul",
+            "instructions": "Does the message contain a secret credential or personal information?",
+        },
+        "is_billing_duplicate": {
+            "type": "noul",
+            "instructions": "Is the customer reporting a duplicate billing charge?",
+        },
+        "is_feature_request": {
+            "type": "noul",
+            "instructions": "Is the customer asking for a new product feature?",
+        },
+    },
+    "expected": {
+        "is_refund_request": True,
+        "contains_secret_or_pii": True,
+        "is_billing_duplicate": True,
+        "is_feature_request": False,
+    },
+}
+
+
+S1_CHOICE_STATE = (
+    "Organic traffic to /pricing dropped 38% after Tuesday's deploy; Core Web Vitals "
+    "LCP spiked to 4.8s and the meta canonical tag points to localhost."
+)
+
+S1_CHOICE_PAYLOAD: dict[str, Any] = {
+    "state": S1_CHOICE_STATE,
+    "questions": {
+        "route_owner": {
+            "type": "choice",
+            "instructions": "Which team should own this incident?",
+            "criteria": {
+                "seo_engineering": "SEO and site engineering",
+                "billing_ops": "Billing operations",
+                "sales_desk": "Sales desk",
+            },
+        },
+        "primary_mcp_tool": {
+            "type": "choice",
+            "instructions": "Which MCP tool should be used first?",
+            "criteria": {
+                "seo_get_page_audit": "Audit the /pricing page",
+                "crm_lookup_customer": "Look up a CRM customer",
+                "billing_check_invoice": "Check a billing invoice",
+            },
+        },
+        "escalation_target": {
+            "type": "choice",
+            "instructions": "Who should this incident be escalated to?",
+            "criteria": {
+                "growth_lead": "Growth lead",
+                "legal_counsel": "Legal counsel",
+                "hr_team": "HR team",
+            },
+        },
+    },
+    "expected": {
+        "route_owner": "seo_engineering",
+        "primary_mcp_tool": "seo_get_page_audit",
+        "escalation_target": "growth_lead",
+    },
+}
+
+
+S1_SCORE_STATE = (
+    "Mobile checkout returns HTTP 500 for 100% of Stripe card payments on /pricing "
+    "since 09:15 UTC; conversion dropped from 3.4% to 0.0%."
+)
+
+S1_SCORE_PAYLOAD: dict[str, Any] = {
+    "state": S1_SCORE_STATE,
+    "questions": {
+        "outage_severity": {
+            "type": "score",
+            "instructions": "How severe is this production outage?",
+            "criteria": [
+                "Informational",
+                "Minor degradation",
+                "Major feature outage",
+                "Critical revenue outage",
+            ],
+        },
+        "revenue_impact": {
+            "type": "score",
+            "instructions": "How severe is the revenue impact?",
+            "criteria": ["Negligible", "Low", "Moderate", "Severe"],
+        },
+    },
+    "expected": {"outage_severity": 3, "revenue_impact": 3},
+}
+
+
 SUITES: tuple[BenchmarkSuite, ...] = (
     BenchmarkSuite(
         id="seo_analytics_mcp",
@@ -328,6 +436,46 @@ SUITES: tuple[BenchmarkSuite, ...] = (
                     "slack_post_alert",
                 ),
                 max_turns=5,
+            ),
+        ),
+    ),
+    BenchmarkSuite(
+        id="system1_decisions",
+        title="System 1 Decision Models (Noul, Choice & Score)",
+        description="Deterministic noul, choice, and severity decisions on realistic support and incident states.",
+        tasks=(
+            BenchmarkTask(
+                id="s1_noul_policy_triage",
+                title="Noul policy triage of a billing and security event",
+                category="system1_noul",
+                suite_id="system1_decisions",
+                prompt=(
+                    "Answer the noul decision questions about the support event. "
+                    "Return one probability from 0.0 to 1.0 per question."
+                ),
+                system1_payload=S1_NOUL_PAYLOAD,
+            ),
+            BenchmarkTask(
+                id="s1_choice_intent_routing",
+                title="Choice-based routing of a site incident",
+                category="system1_choice",
+                suite_id="system1_decisions",
+                prompt=(
+                    "Answer the choice decision questions about the site incident. "
+                    "Return exactly one criterion key per question."
+                ),
+                system1_payload=S1_CHOICE_PAYLOAD,
+            ),
+            BenchmarkTask(
+                id="s1_score_severity_grading",
+                title="Score-based severity grading of a checkout outage",
+                category="system1_score",
+                suite_id="system1_decisions",
+                prompt=(
+                    "Answer the score decision questions about the checkout outage. "
+                    "Return a level from 0 to N-1 per question."
+                ),
+                system1_payload=S1_SCORE_PAYLOAD,
             ),
         ),
     ),

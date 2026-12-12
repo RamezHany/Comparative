@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -18,6 +19,7 @@ from app.benchmarks.suites import BenchmarkTask
 PASS_THRESHOLD = 60.0
 
 _CODE_BLOCK = re.compile(r"```([A-Za-z0-9_+./-]*)\s*\n(.*?)```", re.DOTALL)
+_DECISION_JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 _NUMERIC = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _NUMBERED_ITEM = re.compile(r"(?m)^\s*\d+[\.\)]\s+\S")
 
@@ -48,6 +50,9 @@ def evaluate(
         "coding_architecture_plan": _evaluate_architecture_plan,
         "ideation_growth": _evaluate_ideation,
         "multi_tool_chain": _evaluate_multi_tool,
+        "s1_noul_policy_triage": _evaluate_system1_decisions,
+        "s1_choice_intent_routing": _evaluate_system1_decisions,
+        "s1_score_severity_grading": _evaluate_system1_decisions,
     }
     handler = handlers.get(task.id, _evaluate_generic)
     score, max_score, breakdown = handler(task, output or "", trace, environment)
@@ -777,6 +782,156 @@ def _evaluate_multi_tool(
         "grounding_ratio": round(_grounding_ratio(output, trace, environment), 3),
     }
     return score, 100.0, breakdown
+
+
+def _parse_decision_answers(output: str) -> dict[str, Any] | None:
+    """Decode an answers object or flat question map, including fenced JSON."""
+    text = (output or "").strip()
+    candidates = [text] if text else []
+    candidates.extend(
+        match.group(1) for match in _DECISION_JSON_BLOCK.finditer(text)
+    )
+    for candidate in candidates:
+        try:
+            payload = json.loads(candidate)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, Mapping):
+            continue
+        answers = payload.get("answers")
+        if isinstance(answers, Mapping):
+            return dict(answers)
+        return dict(payload)
+    return None
+
+
+def _decision_accuracy(
+    question_type: str, value: Any, expected: Any, spec: Mapping[str, Any]
+) -> float:
+    """Return 0.0-1.0 decision accuracy for one System 1 question."""
+    if question_type == "noul":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0.0
+        probability = float(value)
+        if not 0.0 <= probability <= 1.0:
+            return 0.0
+        if bool(expected):
+            if probability >= 0.7:
+                return 1.0
+            return 0.5 if probability > 0.5 else 0.0
+        if probability <= 0.3:
+            return 1.0
+        return 0.5 if probability < 0.5 else 0.0
+    if question_type == "choice":
+        return 1.0 if isinstance(value, str) and value == expected else 0.0
+    if question_type == "score":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0.0
+        criteria = spec.get("criteria")
+        levels = len(criteria) if isinstance(criteria, (list, tuple)) else 0
+        score = float(value)
+        if levels > 1 and not 0.0 <= score <= levels - 1:
+            return 0.0
+        target = float(expected)
+        if abs(score - target) <= 0.5:
+            return 1.0
+        span = float(levels - 1) if levels > 1 else 1.0
+        return max(0.0, 1.0 - abs(score - target) / span)
+    return 0.0
+
+
+def _decision_schema_valid(
+    question_type: str, value: Any, expected: Any, spec: Mapping[str, Any]
+) -> bool:
+    """Whether one answer is well-formed and correctly calibrated."""
+    if question_type == "noul":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        probability = float(value)
+        return 0.0 <= probability <= 1.0 and (probability >= 0.5) == bool(expected)
+    if question_type == "choice":
+        if not isinstance(value, str) or not value:
+            return False
+        criteria = spec.get("criteria")
+        return not isinstance(criteria, Mapping) or value in criteria
+    if question_type == "score":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        criteria = spec.get("criteria")
+        levels = len(criteria) if isinstance(criteria, (list, tuple)) else 0
+        score = float(value)
+        return levels <= 1 or 0.0 <= score <= levels - 1
+    return False
+
+
+def _evaluate_system1_decisions(
+    task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    """Score System 1 decisions by accuracy (75) plus schema calibration (25)."""
+    payload = task.system1_payload or {}
+    questions = payload.get("questions")
+    expected = payload.get("expected")
+    if not isinstance(questions, Mapping) or not isinstance(expected, Mapping):
+        return 0.0, 100.0, {"reason": "task has no decision payload"}
+    answers = _parse_decision_answers(output)
+    breakdown: dict[str, Any] = {
+        "parsed": answers is not None,
+        "answer_count": len(answers) if isinstance(answers, Mapping) else 0,
+        "question_count": len(questions),
+        "questions": {},
+    }
+    if answers is None or not questions:
+        return 0.0, 100.0, breakdown
+
+    accuracy_weight = 75.0 / len(questions)
+    schema_weight = 25.0 / len(questions)
+    accuracy_points = 0.0
+    schema_points = 0.0
+    correct = 0
+    partial = 0
+    value_keys = {"noul": "noul", "choice": "choice", "score": "score"}
+    for question_id, raw_spec in questions.items():
+        spec = raw_spec if isinstance(raw_spec, Mapping) else {}
+        question_type = str(spec.get("type") or "")
+        raw_answer = answers.get(question_id)
+        answer = raw_answer if isinstance(raw_answer, Mapping) else {}
+        value_key = value_keys.get(question_type, "")
+        value = answer.get(value_key)
+        type_ok = not bool(answer.get("type")) or answer.get("type") == question_type
+        target = expected.get(question_id)
+        accuracy = (
+            _decision_accuracy(question_type, value, target, spec) if type_ok else 0.0
+        )
+        valid = (
+            type_ok
+            and bool(value_key)
+            and _decision_schema_valid(question_type, value, target, spec)
+        )
+        accuracy_points += accuracy_weight * accuracy
+        schema_points += schema_weight * (1.0 if valid else 0.0)
+        if accuracy == 1.0:
+            correct += 1
+        elif accuracy > 0.0:
+            partial += 1
+        breakdown["questions"][question_id] = {
+            "type": question_type,
+            "expected": target,
+            "got": value,
+            "accuracy": round(accuracy, 3),
+            "valid_schema": valid,
+        }
+    breakdown.update(
+        {
+            "correct": correct,
+            "partial": partial,
+            "accuracy_points": round(accuracy_points, 2),
+            "schema_points": round(schema_points, 2),
+        }
+    )
+    return round(accuracy_points + schema_points, 2), 100.0, breakdown
 
 
 def _evaluate_generic(

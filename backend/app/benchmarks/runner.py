@@ -123,7 +123,7 @@ class BenchmarkRunner:
                 selected_suites_json=json.dumps(selected_suites),
             )
             self._active_run_id = run_id
-            asyncio.create_task(self._execute(run_id, models, tasks))
+            asyncio.create_task(self._execute(run_id, models, tasks, selected_suites))
             return {
                 "id": run_id,
                 "created_at": created_at,
@@ -161,6 +161,23 @@ class BenchmarkRunner:
 
     def _cancelled(self, run_id: str) -> bool:
         return run_id in self._cancel_requested
+
+    def _select_tasks_for_model(
+        self,
+        model: DiscoveredModel,
+        base_tasks: Sequence[BenchmarkTask],
+        selected_suites: Sequence[str],
+    ) -> tuple[BenchmarkTask, ...]:
+        """Restrict decision-only models to System 1 tasks in an unfiltered run."""
+        capabilities = set(model.capabilities or [])
+        decision_only = "decision" in capabilities and "completion" not in capabilities
+        if decision_only and not selected_suites:
+            system1_tasks = tuple(
+                task for task in base_tasks if task.suite_id == "system1_decisions"
+            )
+            if system1_tasks:
+                return system1_tasks
+        return tuple(base_tasks)
 
     async def _emit(self, run_id: str, event: str, data: dict[str, Any]) -> None:
         record = BenchmarkEvent(
@@ -231,6 +248,7 @@ class BenchmarkRunner:
         run_id: str,
         models: Sequence[DiscoveredModel],
         tasks: Sequence[BenchmarkTask],
+        selected_suites: Sequence[str] = (),
     ) -> None:
         summary: dict[str, Any] = {
             "models_total": len(models),
@@ -246,6 +264,9 @@ class BenchmarkRunner:
             for model in models:
                 if self._cancelled(run_id):
                     break
+                model_tasks = self._select_tasks_for_model(
+                    model, tasks, selected_suites
+                )
                 await self._emit(
                     run_id,
                     "model_loading",
@@ -268,7 +289,7 @@ class BenchmarkRunner:
                             "load_time_ms": load_time_ms,
                         },
                     )
-                    for task in tasks:
+                    for task in model_tasks:
                         if self._cancelled(run_id):
                             break
                         await self._run_task(
@@ -365,7 +386,16 @@ class BenchmarkRunner:
         task_error: str | None = None
         sampler.start()
         try:
-            if task.uses_tools:
+            if task.system1_payload is not None:
+                payload = task.system1_payload
+                result = await self.inference.system_one(
+                    model,
+                    str(payload.get("state") or ""),
+                    payload.get("questions") or {},
+                )
+                results = [result]
+                output = result.text
+            elif task.uses_tools:
                 output, tool_trace, environment, results = await self._run_tool_task(
                     model, task
                 )
