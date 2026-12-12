@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+httpx
+psutil
+aiosqlite
+pydantic
+pydantic-settings
+pytest
+pytest-asyncio
