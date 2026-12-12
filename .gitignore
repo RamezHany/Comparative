@@ -21,6 +21,13 @@ dist/
 .env.local
 .env*.local
 
+# Local environment files (examples stay tracked)
+.env
+.env.*
+!.env.example
+backend/.env
+!backend/.env.example
+
 # IDE / OS
 .DS_Store
 Thumbs.db

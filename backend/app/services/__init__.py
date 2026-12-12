@@ -1,1 +1,1 @@
-"""Service layer for hardware telemetry, model discovery, and model lifecycle."""
+"""Service layer for auth, hardware telemetry, discovery, and model lifecycle."""
