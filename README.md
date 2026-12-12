@@ -2,7 +2,7 @@
 
 # LocalBench — Local LLM Benchmark & Comparison Tool
 
-Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eight fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
+Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eleven fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
@@ -22,8 +22,8 @@ Live GitHub Pages landing page: [ramezhany.github.io/LocalBench](https://ramezha
 - **Hardware-Fit Model Finder.** Compares live CPU, RAM, and GPU data with discovered model metadata through the `/api/finder/*` endpoints, so you can see which local models fit your machine before starting a run.
 - **Persistent Background Runs across tab closures.** Progress streams over Server-Sent Events. The runner buffers each run's events, so closing or refreshing a tab and reopening the run replays progress and resumes the live stream.
 - **`.env` Username/Password Protection.** Set `BENCH_AUTH_USERNAME`, `BENCH_AUTH_PASSWORD`, and `BENCH_AUTH_SECRET` to require a local login with a signed session.
-- **4 Fixed Suites / 8 Tasks.** The same prompts, fixtures, and tool sandboxes for every model, covering SEO and Google Analytics MCP, coding and technical planning, ideation, and multi-tool orchestration.
-- **System 1 and System 2 Coverage.** Alongside System 2 generative models evaluated through the provider chat APIs, the tool targets System 1 Decision Models such as `togethercomputer/tev1`, pulled with `ollama pull tev1` and served by Ollama at `/v1/systemone`. See the [Usage Guide](docs/USAGE_GUIDE.md) for provider setup.
+- **5 Fixed Suites / 11 Tasks.** The same prompts, fixtures, and tool sandboxes for every model, covering SEO and Google Analytics MCP, coding and technical planning, ideation, multi-tool orchestration, and System 1 decisions.
+- **System 1 and System 2 Coverage.** Alongside System 2 generative models evaluated through the provider chat APIs, the tool runs System 1 decision suites against any Ollama model served at `/v1/systemone` (`togethercomputer/tev1`, pulled with `ollama pull tev1`, is just one example), with a structured JSON fallback for System 2 chat models. See the [Usage Guide](docs/USAGE_GUIDE.md) for provider setup.
 - **Hardware Telemetry.** Live CPU, RAM, and NVIDIA GPU metrics from `psutil` and `nvidia-smi`, sampled during each task and summarized as peak VRAM and RAM with average CPU and GPU utilization.
 - **"When to Use Each Model" Advisor.** Aggregates the newest result per model and task into category winners, per-model strengths and weaknesses, and plain-English recommendations.
 - **CSV Export.** Download one run's task results or the global leaderboard comparison as UTF-8 CSV.

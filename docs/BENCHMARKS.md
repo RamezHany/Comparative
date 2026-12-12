@@ -1,6 +1,6 @@
 # Benchmarks
 
-This document explains the four fixed suites, the eight tasks they contain, and the deterministic scoring used to compare models. Every model receives the same prompts, fixtures, tool definitions, and turn limits, so scores stay comparable from run to run.
+This document explains the five fixed suites, the eleven tasks they contain, and the deterministic scoring used to compare models. Every model receives the same prompts, fixtures, tool definitions, and turn limits, so scores stay comparable from run to run.
 
 ## Design principles
 
@@ -10,7 +10,7 @@ This document explains the four fixed suites, the eight tasks they contain, and 
 - **Bounded scores**: every evaluation returns a score from 0 to 100, rounded to two decimals. A score of 60 or above is a pass.
 - **Real execution**: the coding bugfix is scored by running the submitted Python in an isolated subprocess, not by string matching alone.
 
-Four suites, eight tasks:
+Five suites, eleven tasks:
 
 | Suite ID | Suite title | Tasks |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Four suites, eight tasks:
 | `coding_engineering` | Coding, UI & Technical Planning | 3 |
 | `ideation` | Ideation & Product Strategy | 1 |
 | `multi_tool_orchestration` | Multi-Tool Calling & Orchestration | 1 |
+| `system1_decisions` | System 1 Decision Models (Noul, Choice & Score) | 3 |
 
 A run uses `full` mode for all discovered LLM models or `custom` mode for selected `model_ids` and `suite_ids`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle.
 
@@ -141,6 +142,30 @@ Scoring checks:
 - Expected figures in the answer: up to 20 points.
 - Synthesis terms (customer name, account ID, recovery, checkout): up to 8 points.
 - Numeric grounding: up to 10 points.
+
+## Suite 5: System 1 Decision Models (Noul, Choice & Score)
+
+These three tasks require no tools. Each one sends a realistic support or incident state plus a set of decision questions to the model in a single request, then parses the returned JSON answers and compares them with fixed expected decisions. Decisions are `noul` probabilities, `choice` criterion keys, or ordinal `score` levels.
+
+Any Ollama System 1 decision model served at `/v1/systemone` runs these tasks natively. If discovery did not advertise the `decision` capability, the tool detects Ollama's HTTP 400 rejection of `/api/chat` and automatically retries through `/v1/systemone`. System 2 chat models from Ollama and LM Studio run the same tasks through their chat APIs and return the decisions as one structured JSON object.
+
+### Task `s1_noul_policy_triage`
+
+Category `system1_noul`. Four `noul` true/false probability judgments about a duplicate charge and exposed API key: `is_refund_request`, `contains_secret_or_pii`, `is_billing_duplicate`, and `is_feature_request`.
+
+Scoring checks: decision accuracy and threshold calibration up to 75 points; valid `noul` schema with calibrated confidence up to 25 points.
+
+### Task `s1_choice_intent_routing`
+
+Category `system1_choice`. Three `choice` decisions about a site incident (38% organic traffic drop, 4.8s LCP, canonical pointing to localhost): `route_owner`, `primary_mcp_tool`, and `escalation_target`.
+
+Scoring checks: exact criterion key matches up to 75 points; valid `choice` schema with a probability distribution up to 25 points.
+
+### Task `s1_score_severity_grading`
+
+Category `system1_score`. Two ordinal `score` decisions about a checkout outage returning HTTP 500 for all card payments since 09:15 UTC while conversion fell from 3.4% to 0.0%: `outage_severity` and `revenue_impact`, both on 0–3 scales.
+
+Scoring checks: numeric proximity to the target severity levels up to 75 points; valid `score` schema with bounded level values up to 25 points.
 
 ## How scoring works
 

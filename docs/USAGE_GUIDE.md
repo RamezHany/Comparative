@@ -38,13 +38,14 @@ The dashboard is served at `http://127.0.0.1:3000` and the API at `http://127.0.
    ollama list
    ```
 
-4. To work with System 1 Decision Models, pull the `togethercomputer/tev1` model. Ollama serves it from the `tev1` tag:
+4. To work with System 1 Decision Models, pull or import any decision model that Ollama serves through `/v1/systemone`. For example:
 
    ```powershell
    ollama pull tev1
+   ollama list
    ```
 
-   The project targets both System 2 generative models (through the provider chat APIs such as `/api/chat` and `/v1/chat/completions`) and System 1 decision models such as `togethercomputer/tev1`, which Ollama exposes through its `/v1/systemone` endpoint at `http://localhost:11434/v1/systemone`. Discovery reads installed models from Ollama's `/api/tags`, `/api/ps`, and `/api/show`, so a pulled model appears in the dashboard after a refresh.
+   `tev1` (`togethercomputer/tev1`) is one example; any System 1 decision model exposed by Ollama at `/v1/systemone` works the same way. The System 1 suite runs for both System 2 chat models from Ollama and LM Studio (through `/api/chat` and `/v1/chat/completions` with structured JSON output) and for any Ollama `/v1/systemone` decision model. If a model's `/api/show` data does not advertise the `decision` capability, the tool detects Ollama's chat-400 rejection and automatically retries through `/v1/systemone`. Discovery reads installed models from Ollama's `/api/tags`, `/api/ps`, and `/api/show`, so a pulled model appears in the dashboard after a refresh.
 
 ### LM Studio and the `lms` CLI
 
