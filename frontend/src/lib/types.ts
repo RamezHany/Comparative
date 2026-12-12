@@ -255,3 +255,101 @@ export interface BenchmarkEvent {
   timestamp: string;
   data: BenchmarkEventData;
 }
+
+/** Status returned by the auth endpoints and used by the login gate. */
+export interface AuthStatus {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  username: string | null;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface LoginResponse extends AuthStatus {
+  token?: string;
+}
+
+/** Snapshot of the run that was active when the page loaded. */
+export interface ActiveRunResponse {
+  active: boolean;
+  run: BenchmarkRunDetail | null;
+  events: BenchmarkEvent[];
+}
+
+export type FitTier = "full_gpu" | "hybrid_gpu_ram" | "cpu_tight" | "wont_fit";
+
+export interface HardwareBudget {
+  vram_total_mb: number;
+  vram_free_mb: number;
+  ram_total_mb: number;
+  ram_available_mb: number;
+  recommended_max_model_gb: number;
+}
+
+export interface InstalledModelFit {
+  model_id: string;
+  provider: ProviderType;
+  model_key: string;
+  display_name: string;
+  params: string | null;
+  quantization: string | null;
+  size_gb: number;
+  estimated_vram_mb: number;
+  estimated_total_mb: number;
+  fit_tier: FitTier;
+  fit_label: string;
+  fit_score: number;
+  trained_for_tool_use: boolean | null;
+  max_context_length: number | null;
+  estimate_source: string;
+  reason: string;
+}
+
+export interface InstalledFitResponse {
+  hardware: HardwareSnapshot;
+  budget: HardwareBudget;
+  recommendations: InstalledModelFit[];
+}
+
+export interface FinderSearchResult {
+  repo_id: string;
+  model_name: string;
+  author: string;
+  downloads: number;
+  likes: number;
+  recommended_quant: string;
+  estimated_size_gb: number;
+  fit_tier: FitTier;
+  fit_label: string;
+  fit_score: number;
+  tool_calling_likely: boolean;
+  tags: string[];
+  lms_install_command: string;
+  reason: string;
+}
+
+export interface FinderSearchResponse {
+  query: string;
+  use_case: string;
+  hardware: HardwareSnapshot;
+  budget: HardwareBudget;
+  results: FinderSearchResult[];
+}
+
+export interface FinderInstallRequest {
+  provider: "lmstudio";
+  target: string;
+}
+
+export interface FinderInstallJob {
+  job_id: string;
+  provider: string;
+  target: string;
+  status: string;
+  command: string;
+  output_tail: string;
+  error: string | null;
+}
