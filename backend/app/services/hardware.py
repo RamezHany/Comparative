@@ -23,6 +23,9 @@ _NVIDIA_QUERY = (
 _NVIDIA_FORMAT = "csv,noheader,nounits"
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+# psutil needs one prior call before cpu_percent(interval=None) yields a real value.
+psutil.cpu_percent(interval=None)
+
 
 @dataclass(frozen=True)
 class _GpuMetrics:

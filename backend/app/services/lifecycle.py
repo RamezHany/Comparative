@@ -23,6 +23,11 @@ _POLL_INTERVAL_SEC = 0.25
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def _matches_loaded_key(key: str, model_key: str) -> bool:
+    """Match a loaded LM Studio key, including its loaded-instance variant suffix."""
+    return key == model_key or key.startswith(f"{model_key}@")
+
+
 class ModelLifecycleManager:
     """Ensures that never more than one model occupies inference memory."""
 
@@ -190,7 +195,10 @@ class ModelLifecycleManager:
             ):
                 await run_lms("server", "start")
             await run_lms("load", model_key, "-y", "--auto", timeout_sec=timeout_sec)
-            while model_key not in await self._lmstudio_loaded_keys():
+            while not any(
+                _matches_loaded_key(key, model_key)
+                for key in await self._lmstudio_loaded_keys()
+            ):
                 if loop.time() >= deadline:
                     raise RuntimeError(
                         f"LM Studio model {model_key} was not loaded within "
@@ -214,7 +222,10 @@ class ModelLifecycleManager:
                 await asyncio.sleep(_POLL_INTERVAL_SEC)
         elif provider == "lmstudio":
             await run_lms("unload", model_key)
-            while model_key in await self._lmstudio_loaded_keys():
+            while any(
+                _matches_loaded_key(key, model_key)
+                for key in await self._lmstudio_loaded_keys()
+            ):
                 if loop.time() >= deadline:
                     raise RuntimeError(f"LM Studio model {model_key} is still loaded")
                 await asyncio.sleep(_POLL_INTERVAL_SEC)

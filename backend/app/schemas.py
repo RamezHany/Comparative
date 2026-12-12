@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -91,3 +93,92 @@ class HealthResponse(BaseModel):
     status: str = "ok"
     service: str = "local-llm-benchmark-backend"
     timestamp: str = Field(default_factory=lambda: datetime.now().astimezone().isoformat())
+
+
+class BenchmarkTaskInfo(BaseModel):
+    """Public description of one fixed benchmark task."""
+
+    id: str
+    title: str
+    category: str
+    uses_tools: bool
+    tool_env: str
+
+
+class BenchmarkSuiteInfo(BaseModel):
+    """Public description of one fixed benchmark suite."""
+
+    id: str
+    title: str
+    description: str
+    task_count: int
+    tasks: list[BenchmarkTaskInfo]
+
+
+class BenchmarkSuiteListResponse(BaseModel):
+    """All available suites and the total number of fixed tasks."""
+
+    suites: list[BenchmarkSuiteInfo]
+    total_tasks: int
+
+
+class BenchmarkRunCreate(BaseModel):
+    """Request body for starting a benchmark run."""
+
+    mode: Literal["full", "custom"] = "full"
+    model_ids: list[str] = Field(default_factory=list)
+    suite_ids: list[str] = Field(default_factory=list)
+
+
+class BenchmarkRunSummary(BaseModel):
+    """A benchmark run as returned by the API."""
+
+    id: str
+    created_at: str
+    finished_at: str | None = None
+    status: str
+    mode: str
+    selected_models: list[str] = Field(default_factory=list)
+    selected_suites: list[str] = Field(default_factory=list)
+    summary: dict[str, Any] | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "BenchmarkRunSummary":
+        """Decode the JSON columns of a database row."""
+        return cls(
+            id=str(row["id"]),
+            created_at=str(row["created_at"]),
+            finished_at=row.get("finished_at"),
+            status=str(row["status"]),
+            mode=str(row["mode"]),
+            selected_models=json.loads(row.get("selected_models_json") or "[]"),
+            selected_suites=json.loads(row.get("selected_suites_json") or "[]"),
+            summary=json.loads(row["summary_json"]) if row.get("summary_json") else None,
+            error=row.get("error"),
+        )
+
+
+class LeaderboardResponse(BaseModel):
+    """Category winners and per-model usage recommendations."""
+
+    generated_at: str
+    model_count: int
+    task_count: int
+    winners: dict[str, Any]
+    profiles: list[dict[str, Any]]
+
+
+class BenchmarkRunDetail(BenchmarkRunSummary):
+    """A run with its task results and a report derived from those results."""
+
+    task_results: list[dict[str, Any]] = Field(default_factory=list)
+    report: LeaderboardResponse | None = None
+
+
+class BenchmarkCancelResponse(BaseModel):
+    """Result of a cooperative cancellation request."""
+
+    run_id: str
+    cancelled: bool
+    message: str
