@@ -61,10 +61,11 @@ function Stop-ChildTree {
 }
 
 Assert-Command 'python'
-Assert-Command 'npm'
+Assert-Command 'npm.cmd'
 
 Set-Location $repoRoot
 
+$npmCli = (Get-Command 'npm.cmd').Source
 $frontendArgs = @(
     '--prefix', 'frontend',
     'run', 'dev',
@@ -79,7 +80,7 @@ try {
         Write-Host 'Building the production frontend bundle...'
         Push-Location (Join-Path $repoRoot 'frontend')
         try {
-            & npm run build
+            & $npmCli run build
             if ($LASTEXITCODE -ne 0) {
                 throw "Frontend build failed with exit code $LASTEXITCODE."
             }
@@ -99,7 +100,7 @@ try {
         -WorkingDirectory $backendDir `
         -PassThru -NoNewWindow
 
-    $frontendProcess = Start-Process -FilePath 'npm' `
+    $frontendProcess = Start-Process -FilePath $npmCli `
         -ArgumentList $frontendArgs `
         -WorkingDirectory $repoRoot `
         -PassThru -NoNewWindow
