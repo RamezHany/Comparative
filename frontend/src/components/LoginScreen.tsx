@@ -73,7 +73,7 @@ export default function LoginScreen({ onAuthenticated }: LoginScreenProps) {
               required
               placeholder="Username"
               aria-label="Username"
-              className={`w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/60 ${focusRing}`}
+              className={`w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted ${focusRing}`}
             />
           </label>
           <label className="flex flex-col gap-1.5">
@@ -88,7 +88,7 @@ export default function LoginScreen({ onAuthenticated }: LoginScreenProps) {
               required
               placeholder="Password"
               aria-label="Password"
-              className={`w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted/60 ${focusRing}`}
+              className={`w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-muted ${focusRing}`}
             />
           </label>
 

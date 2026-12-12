@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { num, parseJson, percent, timestamp, duration } from "../lib/format";
 import type { TaskResultRow, ToolCallTrace } from "../lib/types";
 import { Button, Pill, focusRing } from "./ui";
@@ -63,23 +64,58 @@ function Detail({ label, value }: { label: string; value: string }) {
 
 export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!row) return;
+    restoreRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const appRoot = document.getElementById("dashboard-root");
+    appRoot?.setAttribute("inert", "");
     closeRef.current?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusables = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [row, onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      appRoot?.removeAttribute("inert");
+      restoreRef.current?.focus();
+    };
+  }, [row]);
 
   if (!row) return null;
 
   const breakdown = parseJson<Record<string, unknown>>(row.score_breakdown_json);
   const trace = parseJson<ToolCallTrace[]>(row.tool_trace_json) ?? [];
 
-  return (
+  const content = (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button
         type="button"
@@ -88,6 +124,7 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
         className="absolute inset-0 cursor-default bg-black/70"
       />
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={`Task detail: ${row.task_title ?? row.task_id}`}
@@ -211,9 +248,12 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
         </div>
 
         <footer className="flex justify-end border-t border-line px-5 py-3">
-          <Button size="sm" onClick={onClose}>Done</Button>
+          <Button size="sm" onClick={() => onCloseRef.current()}>Done</Button>
         </footer>
       </section>
     </div>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(content, document.body);
 }

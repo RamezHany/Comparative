@@ -287,6 +287,21 @@ export default function ModelsTab({
             Discovered LLM models: {llmModels.length}
           </span>
         </div>
+        {(["ollama", "lmstudio"] as ProviderType[]).some(
+          (provider) => !providers[provider]?.reachable && providers[provider]?.error,
+        ) ? (
+          <ul className="space-y-1 px-4 pb-3 text-[11px] leading-relaxed text-negative">
+            {(["ollama", "lmstudio"] as ProviderType[]).map((provider) => {
+              const status = providers[provider];
+              if (status?.reachable || !status?.error) return null;
+              return (
+                <li key={provider}>
+                  {provider === "ollama" ? "Ollama" : "LM Studio"}: {status.error}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
         {error ? (
           <div className="px-4 pb-3">
             <ErrorNote message={error} />
@@ -311,7 +326,7 @@ export default function ModelsTab({
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search models…"
                 aria-label="Search models"
-                className={`w-44 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted/60 ${focusRing}`}
+                className={`w-44 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted ${focusRing}`}
               />
               <div className="flex overflow-hidden rounded-md border border-line">
                 {(["all", "ollama", "lmstudio"] as ProviderFilter[]).map((filter) => (
@@ -469,7 +484,7 @@ export default function ModelsTab({
                           Unload
                         </Button>
                         {model.capabilities.length > 0 ? (
-                          <span className="truncate font-mono text-[10px] text-muted/70" title={model.capabilities.join(", ")}>
+                          <span className="truncate font-mono text-[10px] text-muted" title={model.capabilities.join(", ")}>
                             {model.capabilities.join(" · ")}
                           </span>
                         ) : null}

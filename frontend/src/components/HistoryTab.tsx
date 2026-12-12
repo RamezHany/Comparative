@@ -119,6 +119,7 @@ export default function HistoryTab({
         ) : (
           <div className="max-w-full overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-xs">
+              <caption className="sr-only">Recorded benchmark runs with scores, status, and export actions.</caption>
               <thead>
                 <tr className="bg-elevated/60 text-left">
                   <th scope="col" className="px-4 py-2 font-semibold text-muted uppercase">Created</th>
@@ -200,6 +201,7 @@ export default function HistoryTab({
           ) : detail && detail.task_results.length ? (
             <div className="max-w-full overflow-x-auto">
               <table className="w-full min-w-[1000px] border-collapse text-xs">
+                <caption className="sr-only">Task results for the selected benchmark run. Activate a row to inspect its full trace.</caption>
                 <thead>
                   <tr className="bg-elevated/60 text-left">
                     <th scope="col" className="px-4 py-2 font-semibold text-muted uppercase">Model</th>
