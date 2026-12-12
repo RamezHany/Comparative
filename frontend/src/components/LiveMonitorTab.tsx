@@ -12,9 +12,11 @@ import { LIFECYCLE_PHASES, TERMINAL_EVENTS } from "../lib/constants";
 import { num, percent, timestamp } from "../lib/format";
 import type {
   BenchmarkEvent,
+  BenchmarkRunDetail,
   BenchmarkRunSummary,
   BenchmarkSuiteInfo,
   ProviderType,
+  TaskResultRow,
 } from "../lib/types";
 import {
   Button,
@@ -31,6 +33,8 @@ import {
 interface LiveMonitorTabProps {
   runId: string | null;
   onRunIdChange: (runId: string | null) => void;
+  initialEvents?: BenchmarkEvent[];
+  initialRun?: BenchmarkRunDetail | null;
 }
 
 interface TaskCardData {
@@ -77,28 +81,119 @@ function eventDetail(event: BenchmarkEvent): string {
   }
 }
 
+function eventKey(event: BenchmarkEvent): string {
+  return [
+    event.event,
+    event.timestamp,
+    event.data.model_id ?? "",
+    event.data.task_id ?? "",
+    event.data.status ?? "",
+  ].join("|");
+}
+
+function taskKey(modelId: string, taskId: string): string {
+  return `${modelId}|${taskId}`;
+}
+
+function taskCardFromRow(row: TaskResultRow, index: number): TaskCardData {
+  return {
+    key: `${row.created_at}-${row.task_id}-${row.model_id}-${index}`,
+    modelId: row.model_id,
+    taskId: row.task_id,
+    title: row.task_title ?? row.task_id,
+    score: row.score ?? 0,
+    maxScore: row.max_score ?? 0,
+    passed: Boolean(row.passed),
+    error: row.error,
+  };
+}
+
+interface HydratedState {
+  phase: number;
+  model: { id: string; name: string; provider: ProviderType | null } | null;
+  titles: Record<string, string>;
+  terminal: boolean;
+}
+
+/** Recover the visible run state from events captured before a tab reopened. */
+function hydrateFromEvents(events: BenchmarkEvent[]): HydratedState {
+  const state: HydratedState = {
+    phase: 0,
+    model: null,
+    titles: {},
+    terminal: false,
+  };
+  for (const event of events) {
+    switch (event.event) {
+      case "model_loading":
+        state.model = {
+          id: event.data.model_id ?? "",
+          name: event.data.display_name ?? event.data.model_id ?? "Unknown model",
+          provider: event.data.provider ?? null,
+        };
+        state.phase = 1;
+        break;
+      case "model_loaded":
+        state.phase = 2;
+        break;
+      case "task_started": {
+        state.phase = 2;
+        const taskId = event.data.task_id;
+        const title = event.data.title;
+        if (typeof taskId === "string" && typeof title === "string") {
+          state.titles[taskId] = title;
+        }
+        break;
+      }
+      case "model_unloading":
+      case "model_error":
+      case "model_unloaded":
+        state.phase = 3;
+        if (event.event === "model_unloaded" && event.data.clean) {
+          state.model = null;
+        }
+        break;
+      case "run_completed":
+      case "run_failed":
+      case "run_cancelled":
+        state.phase = 4;
+        state.terminal = true;
+        break;
+      default:
+        break;
+    }
+  }
+  return state;
+}
+
 export default function LiveMonitorTab({
   runId,
   onRunIdChange,
+  initialEvents = [],
+  initialRun = null,
 }: LiveMonitorTabProps) {
   const watchId = runId;
+  // The event snapshot is fixed for this mount; later events arrive via SSE.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hydrated = useMemo(() => hydrateFromEvents(initialEvents), []);
   const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
   const [suites, setSuites] = useState<BenchmarkSuiteInfo[]>([]);
-  const [events, setEvents] = useState<BenchmarkEvent[]>([]);
+  const [events, setEvents] = useState<BenchmarkEvent[]>(initialEvents);
   const [taskCards, setTaskCards] = useState<TaskCardData[]>([]);
-  const [taskTitles, setTaskTitles] = useState<Record<string, string>>({});
-  const [phaseIndex, setPhaseIndex] = useState(0);
+  const [taskTitles, setTaskTitles] = useState<Record<string, string>>(hydrated.titles);
+  const [phaseIndex, setPhaseIndex] = useState(hydrated.phase);
   const [currentModel, setCurrentModel] = useState<{
     id: string;
     name: string;
     provider: ProviderType | null;
-  } | null>(null);
+  } | null>(hydrated.model);
   const [totalTasks, setTotalTasks] = useState(0);
-  const [terminal, setTerminal] = useState(false);
+  const [terminal, setTerminal] = useState(hydrated.terminal);
   const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
   const [error, setError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
-  const seenEvents = useRef<Set<string>>(new Set());
+  const seenEvents = useRef<Set<string>>(new Set(initialEvents.map(eventKey)));
+  const seenTasks = useRef<Set<string>>(new Set());
   const feedRef = useRef<HTMLDivElement>(null);
 
   const refreshRuns = useCallback(() => {
@@ -127,27 +222,27 @@ export default function LiveMonitorTab({
         getSuites().catch(() => null),
       ]);
       if (cancelled) return;
+      const runDetail = detail ?? initialRun;
       const availableSuites = suiteResponse?.suites ?? suites;
-      const selectedSuites = detail?.selected_suites ?? [];
+      const selectedSuites = runDetail?.selected_suites ?? [];
       const relevant = selectedSuites.length
         ? availableSuites.filter((suite) => selectedSuites.includes(suite.id))
         : availableSuites;
       const perModel = relevant.reduce((total, suite) => total + suite.task_count, 0);
-      setTotalTasks((detail?.selected_models.length ?? 0) * perModel);
+      setTotalTasks((runDetail?.selected_models.length ?? 0) * perModel);
 
-      if (detail && detail.status !== "running") {
-        setTaskCards(
-          detail.task_results.map((row, idx) => ({
-            key: `${row.created_at}-${row.task_id}-${row.model_id}-${idx}`,
-            modelId: row.model_id,
-            taskId: row.task_id,
-            title: row.task_title ?? row.task_id,
-            score: row.score ?? 0,
-            maxScore: row.max_score ?? 0,
-            passed: Boolean(row.passed),
-            error: row.error,
-          })),
+      // Tasks that finished before the tab reopened are part of the run detail,
+      // not the live stream. Seed them and remember them so replayed or
+      // overlapping events cannot duplicate cards.
+      const completedRows = runDetail?.task_results ?? [];
+      if (completedRows.length > 0) {
+        setTaskCards(completedRows.map(taskCardFromRow));
+        seenTasks.current = new Set(
+          completedRows.map((row) => taskKey(row.model_id, row.task_id)),
         );
+      }
+
+      if (runDetail && runDetail.status !== "running") {
         setPhaseIndex(4);
         setTerminal(true);
         setConnection("idle");
@@ -157,15 +252,8 @@ export default function LiveMonitorTab({
       closeStream = subscribeRunStream(
         runId,
         (event) => {
-        const key = [
-          event.event,
-          event.timestamp,
-          event.data.model_id ?? "",
-          event.data.task_id ?? "",
-          event.data.status ?? "",
-        ].join("|");
-        if (seenEvents.current.has(key)) return;
-        seenEvents.current.add(key);
+        if (seenEvents.current.has(eventKey(event))) return;
+        seenEvents.current.add(eventKey(event));
 
         setConnection(TERMINAL_EVENTS.has(event.event) ? "idle" : "live");
         setEvents((previous) => [...previous, event]);
@@ -193,19 +281,23 @@ export default function LiveMonitorTab({
           case "task_completed": {
             setPhaseIndex(2);
             const taskId = event.data.task_id ?? "task";
-            setTaskCards((previous) => [
-              ...previous,
-              {
-                key: `${event.timestamp}-${taskId}-${event.data.model_id ?? ""}`,
-                modelId: event.data.model_id ?? "",
-                taskId,
-                title: "",
-                score: event.data.score ?? 0,
-                maxScore: event.data.max_score ?? 0,
-                passed: Boolean(event.data.passed),
-                error: event.data.error ?? null,
-              },
-            ]);
+            const dedupeKey = taskKey(event.data.model_id ?? "", taskId);
+            if (!seenTasks.current.has(dedupeKey)) {
+              seenTasks.current.add(dedupeKey);
+              setTaskCards((previous) => [
+                ...previous,
+                {
+                  key: `${event.timestamp}-${taskId}-${event.data.model_id ?? ""}`,
+                  modelId: event.data.model_id ?? "",
+                  taskId,
+                  title: "",
+                  score: event.data.score ?? 0,
+                  maxScore: event.data.max_score ?? 0,
+                  passed: Boolean(event.data.passed),
+                  error: event.data.error ?? null,
+                },
+              ]);
+            }
             if (event.data.status === "failed") {
               setPhaseIndex(3);
             }
@@ -248,9 +340,7 @@ export default function LiveMonitorTab({
     if (element) element.scrollTop = element.scrollHeight;
   }, [events.length]);
 
-  const completedCount = events.filter(
-    (event) => event.event === "task_completed",
-  ).length;
+  const completedCount = taskCards.length;
   const progress = totalTasks > 0 ? Math.min(100, (completedCount / totalTasks) * 100) : 0;
 
   const activeRun = useMemo(

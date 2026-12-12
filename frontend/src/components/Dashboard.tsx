@@ -1,29 +1,104 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { API_BASE, getHealth } from "../lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  API_BASE,
+  getActiveRun,
+  getAuthMe,
+  getHealth,
+  logout,
+  onAuthExpired,
+} from "../lib/api";
+import type {
+  AuthStatus,
+  BenchmarkEvent,
+  BenchmarkRunDetail,
+} from "../lib/types";
 import ComparisonTab from "./ComparisonTab";
 import HardwareStrip from "./HardwareStrip";
 import HistoryTab from "./HistoryTab";
 import LiveMonitorTab from "./LiveMonitorTab";
+import LoginScreen from "./LoginScreen";
+import ModelFinderTab from "./ModelFinderTab";
 import ModelsTab from "./ModelsTab";
-import { Button, StatusDot, focusRing } from "./ui";
+import { Button, Card, Spinner, StatusDot, focusRing } from "./ui";
 
-type TabKey = "models" | "live" | "comparison" | "history";
+type TabKey = "models" | "live" | "finder" | "comparison" | "history";
 
 const TABS: { key: TabKey; label: string; caption: string }[] = [
   { key: "models", label: "Benchmark & Models", caption: "Discover and launch" },
   { key: "live", label: "Live Monitor", caption: "Sequential execution" },
+  { key: "finder", label: "Model Finder", caption: "Best models for your hardware" },
   { key: "comparison", label: "Comparison & Advisor", caption: "When to use each model" },
   { key: "history", label: "Run History & Inspector", caption: "Past runs and task traces" },
 ];
 
+// If auth discovery fails while the backend is offline, keep the console usable.
+const AUTH_OFFLINE: AuthStatus = {
+  auth_enabled: false,
+  authenticated: true,
+  username: null,
+};
+
 export default function Dashboard() {
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("models");
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [activeRunSnapshot, setActiveRunSnapshot] =
+    useState<BenchmarkRunDetail | null>(null);
+  const [activeEvents, setActiveEvents] = useState<BenchmarkEvent[]>([]);
   const [comparisonRunId, setComparisonRunId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  const activeRunChecked = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getAuthMe()
+      .then((status) => {
+        if (!cancelled) setAuth(status);
+      })
+      .catch(() => {
+        if (!cancelled) setAuth(AUTH_OFFLINE);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(
+    () =>
+      onAuthExpired(() => {
+        activeRunChecked.current = false;
+        setActiveRunId(null);
+        setActiveRunSnapshot(null);
+        setActiveEvents([]);
+        setAuth((previous) =>
+          previous
+            ? { ...previous, authenticated: false, username: null }
+            : previous,
+        );
+      }),
+    [],
+  );
+
+  const authReady = auth !== null && (!auth.auth_enabled || auth.authenticated);
+
+  useEffect(() => {
+    if (!authReady || activeRunChecked.current) return;
+    activeRunChecked.current = true;
+    void getActiveRun()
+      .then((response) => {
+        if (!response.active || !response.run) return;
+        setActiveRunId(response.run.id);
+        setActiveRunSnapshot(response.run);
+        setActiveEvents(response.events);
+      })
+      .catch(() => {
+        activeRunChecked.current = false;
+      });
+  }, [authReady]);
 
   const checkHealth = useCallback(async () => {
     try {
@@ -41,6 +116,8 @@ export default function Dashboard() {
   }, [checkHealth]);
 
   const handleRunStarted = useCallback((runId: string) => {
+    setActiveRunSnapshot(null);
+    setActiveEvents([]);
     setActiveRunId(runId);
     setActiveTab("live");
   }, []);
@@ -53,6 +130,43 @@ export default function Dashboard() {
   const refreshAll = useCallback(() => {
     setRefreshToken((value) => value + 1);
   }, []);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+    } catch {
+      // Clear local state even when the backend is unreachable.
+    } finally {
+      activeRunChecked.current = false;
+      setActiveRunId(null);
+      setActiveRunSnapshot(null);
+      setActiveEvents([]);
+      setAuth((previous) => ({
+        auth_enabled: previous?.auth_enabled ?? true,
+        authenticated: false,
+        username: null,
+      }));
+      setSigningOut(false);
+    }
+  };
+
+  if (auth === null) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4">
+        <Card className="flex items-center gap-3 px-6 py-5">
+          <Spinner />
+          <span className="text-sm text-ink">Checking authentication…</span>
+        </Card>
+      </main>
+    );
+  }
+
+  if (auth.auth_enabled && !auth.authenticated) {
+    return <LoginScreen onAuthenticated={setAuth} />;
+  }
+
+  const snapshotMatches = activeRunSnapshot?.id === activeRunId;
 
   return (
     <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-3 py-4 sm:px-5 lg:px-8">
@@ -68,7 +182,7 @@ export default function Dashboard() {
             Strictly sequential evaluation of Ollama and LM Studio models across a fixed eight-task suite.
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
           <StatusDot
             tone={backendOnline === null ? "neutral" : backendOnline ? "good" : "bad"}
           />
@@ -82,6 +196,24 @@ export default function Dashboard() {
           <span className="hidden font-mono text-[10px] text-muted/60 sm:inline">
             {API_BASE}
           </span>
+          {auth.auth_enabled ? (
+            <div className="flex items-center gap-2 border-l border-line pl-2">
+              <span className="text-[11px] text-muted">
+                Signed in as{" "}
+                <span className="font-mono font-semibold text-ink">
+                  {auth.username ?? "user"}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void handleSignOut()}
+                busy={signingOut}
+              >
+                Sign Out
+              </Button>
+            </div>
+          ) : null}
         </div>
       </header>
 
@@ -154,6 +286,15 @@ export default function Dashboard() {
             key={activeRunId ?? "no-run"}
             runId={activeRunId}
             onRunIdChange={setActiveRunId}
+            initialEvents={snapshotMatches ? activeEvents : []}
+            initialRun={snapshotMatches ? activeRunSnapshot : null}
+          />
+        ) : null}
+        {activeTab === "finder" ? (
+          <ModelFinderTab
+            onRunStarted={handleRunStarted}
+            onModelsChanged={refreshAll}
+            refreshToken={refreshToken}
           />
         ) : null}
         {activeTab === "comparison" ? (
