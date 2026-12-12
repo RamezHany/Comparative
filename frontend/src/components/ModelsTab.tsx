@@ -36,6 +36,14 @@ interface ModelsTabProps {
 
 type ProviderFilter = "all" | ProviderType;
 
+const SYSTEM1_CAPABILITY = "decision";
+const SYSTEM1_BADGE_TITLE =
+  "System 1 decision models automatically run the System 1 Decision Suite (Noul / Choice / Score) in Full Benchmark mode.";
+
+function isSystem1Model(model: DiscoveredModel): boolean {
+  return model.capabilities.includes(SYSTEM1_CAPABILITY);
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed.";
 }
@@ -49,6 +57,7 @@ export default function ModelsTab({
   const [testedIds, setTestedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
+  const [system1Only, setSystem1Only] = useState(false);
   const [includeEmbeddings, setIncludeEmbeddings] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedSuites, setSelectedSuites] = useState<Set<string>>(new Set());
@@ -97,13 +106,14 @@ export default function ModelsTab({
     const query = search.trim().toLowerCase();
     return llmModels.filter((model) => {
       if (providerFilter !== "all" && model.provider !== providerFilter) return false;
+      if (system1Only && !isSystem1Model(model)) return false;
       if (!query) return true;
       return [model.display_name, model.model_key, model.id, model.architecture ?? ""]
         .join(" ")
         .toLowerCase()
         .includes(query);
     });
-  }, [llmModels, providerFilter, search]);
+  }, [llmModels, providerFilter, search, system1Only]);
 
   const toggleSelected = (id: string) => {
     setSelected((previous) => {
@@ -272,6 +282,19 @@ export default function ModelsTab({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => setSystem1Only((previous) => !previous)}
+                aria-pressed={system1Only}
+                title={SYSTEM1_BADGE_TITLE}
+                className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${focusRing} ${
+                  system1Only
+                    ? "border-positive/40 bg-positive/10 text-positive"
+                    : "border-line bg-elevated text-muted hover:text-ink"
+                }`}
+              >
+                System 1 only
+              </button>
             </div>
           }
         />
@@ -336,6 +359,11 @@ export default function ModelsTab({
                         <Pill tone={model.provider === "ollama" ? "good" : "neutral"}>
                           {model.provider === "ollama" ? "Ollama" : "LM Studio"}
                         </Pill>
+                        {isSystem1Model(model) ? (
+                          <Pill tone="good" title={SYSTEM1_BADGE_TITLE}>
+                            System 1 · Decision
+                          </Pill>
+                        ) : null}
                         {model.is_loaded ? <Pill tone="warn">Loaded</Pill> : null}
                       </div>
                       <p className="mt-1 truncate font-mono text-[11px] text-muted" title={model.model_key}>
