@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Local LLM Benchmark Console",
+  title: "AI Local Bench",
   description:
     "Sequential benchmarking, telemetry, and comparison for local Ollama and LM Studio models.",
 };

@@ -1,12 +1,12 @@
-<p align="center"><img src="assets/banner.svg" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Console" width="100%" /></p>
+<p align="center"><img src="assets/banner.svg" alt="AI Local Bench — Sequential Local LLM & System 1 Benchmark Console" width="100%" /></p>
 
-# LocalBench — Local LLM Benchmark & Comparison Tool
+# AI Local Bench
 
 Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eleven fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
-Live GitHub Pages landing page: [ramezhany.github.io/LocalBench](https://ramezhany.github.io/LocalBench/).
+Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ramezhany.github.io/ai-local-bench/).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
@@ -146,14 +146,14 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 - [Code Reference](docs/CODE_REFERENCE.md): backend and frontend module maps, public classes, endpoints, settings, SQLite tables, and step-by-step developer guides.
 - [Usage Guide](docs/USAGE_GUIDE.md): provider setup, local login, launching the app, the Hardware-Fit Model Finder, benchmark runs and reconnection, the advisor, tool traces, and CSV exports.
 - [Architecture](docs/ARCHITECTURE.md): components, memory lifecycle, telemetry, sessions, run recovery, and the finder.
-- [Benchmarks](docs/BENCHMARKS.md): the four suites, eight tasks, and deterministic 0 to 100 scoring.
+- [Benchmarks](docs/BENCHMARKS.md): the five suites, eleven tasks, and deterministic 0 to 100 scoring.
 - [Contributing](CONTRIBUTING.md): setup, coding standards, pull request workflow, and gates.
 - [Security](SECURITY.md): credential handling and private vulnerability reporting.
 - [Code of Conduct](CODE_OF_CONDUCT.md): community standards based on Contributor Covenant 2.1.
 
 ## Project Naming & GitHub Topics
 
-The repository is named **LocalBench** to reflect its purpose: benchmarking local models on a single machine. GitHub topics: `local-llm`, `ollama`, `lm-studio`, `llm-benchmark`, `llm-evaluation`, `system-1`, `tev1`, `mcp`, `gpu-telemetry`, `fastapi`, `nextjs`, `gguf`, `ai-tools`, `open-source`.
+The repository is named **AI Local Bench** (`ai-local-bench`) to reflect its purpose: benchmarking local models and System 1 decision models on a single machine. GitHub topics: `local-llm`, `ollama`, `lm-studio`, `llm-benchmark`, `llm-evaluation`, `system-1`, `decision-models`, `system-2`, `mcp`, `gpu-telemetry`, `fastapi`, `nextjs`, `gguf`, `ai-tools`, `open-source`.
 
 ## Verification
 
