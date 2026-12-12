@@ -34,6 +34,9 @@ interface ComparisonTabProps {
 
 type Scope = "global" | "run";
 
+const SYSTEM1_CATEGORY_KEYS = new Set(["system1_noul", "system1_choice", "system1_score"]);
+const FIRST_SYSTEM1_KEY = "system1_noul";
+
 function winnerValue(value: number | null, unit: string): string {
   if (value === null || !Number.isFinite(value)) return "–";
   return unit === "score"
@@ -205,11 +208,11 @@ export default function ComparisonTab({
               title="Category Winners"
               subtitle="Awarded from measured scores, throughput, and peak memory. Empty cards mean the category has no results."
             />
-            <ul className="grid grid-cols-1 gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
+            <ul className="grid grid-cols-1 gap-px bg-line sm:grid-cols-2 lg:grid-cols-3">
               {WINNER_CARDS.map((card) => {
                 const winner = report.winners[card.key];
                 return (
-                  <li key={card.key} className="bg-surface px-4 py-3">
+                  <li key={card.key} className="min-w-0 bg-surface px-4 py-3">
                     <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">
                       {card.title}
                     </p>
@@ -248,14 +251,25 @@ export default function ComparisonTab({
               subtitle="Bars are scaled across the compared models. Latency and memory metrics are inverted so longer bars are always better."
             />
             <div className="max-w-full overflow-x-auto">
-              <table className="w-full min-w-[1100px] border-collapse text-xs">
+              <table className="w-full min-w-[1650px] border-collapse text-xs">
                 <thead>
                   <tr className="bg-elevated/60 text-left">
                     <th scope="col" className="sticky left-0 z-10 bg-elevated px-4 py-2 font-semibold text-muted uppercase">
                       Model
                     </th>
                     {CATEGORY_KEYS.map((key) => (
-                      <th key={key} scope="col" className="min-w-28 px-3 py-2 font-semibold text-muted uppercase">
+                      <th
+                        key={key}
+                        scope="col"
+                        className={`min-w-32 px-3 py-2 font-semibold uppercase leading-tight ${
+                          SYSTEM1_CATEGORY_KEYS.has(key) ? "text-accent" : "text-muted"
+                        } ${key === FIRST_SYSTEM1_KEY ? "border-l border-accent/30" : ""}`}
+                        title={
+                          SYSTEM1_CATEGORY_KEYS.has(key)
+                            ? "Part of the System 1 Decision Suite"
+                            : undefined
+                        }
+                      >
                         {categoryLabel(key)}
                       </th>
                     ))}
@@ -282,7 +296,10 @@ export default function ComparisonTab({
                       {CATEGORY_KEYS.map((key) => {
                         const value = profile.category_scores[key] ?? 0;
                         return (
-                          <td key={key} className="px-3 py-2">
+                          <td
+                            key={key}
+                            className={`px-3 py-2 ${key === FIRST_SYSTEM1_KEY ? "border-l border-accent/30" : ""}`}
+                          >
                             <ComparisonCell value={value} display={num(value, 1)} max={columnMax[key]} />
                           </td>
                         );
