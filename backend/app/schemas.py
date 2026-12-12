@@ -95,6 +95,27 @@ class HealthResponse(BaseModel):
     timestamp: str = Field(default_factory=lambda: datetime.now().astimezone().isoformat())
 
 
+class LoginRequest(BaseModel):
+    """Credentials submitted from the login form."""
+
+    username: str = ""
+    password: str = ""
+
+
+class AuthStatusResponse(BaseModel):
+    """Authentication mode and the caller's current session state."""
+
+    auth_enabled: bool
+    authenticated: bool
+    username: str | None = None
+
+
+class LoginResponse(AuthStatusResponse):
+    """Successful login payload, including the signed session token."""
+
+    token: str
+
+
 class BenchmarkTaskInfo(BaseModel):
     """Public description of one fixed benchmark task."""
 
@@ -182,3 +203,11 @@ class BenchmarkCancelResponse(BaseModel):
     run_id: str
     cancelled: bool
     message: str
+
+
+class BenchmarkActiveRunResponse(BaseModel):
+    """Active run plus replayable progress events for a reconnecting browser tab."""
+
+    active: bool
+    run: BenchmarkRunDetail | None = None
+    events: list[dict[str, Any]] = Field(default_factory=list)
