@@ -48,6 +48,23 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed.";
 }
 
+function selectedTaskCount(
+  suite: BenchmarkSuiteInfo,
+  selectedTasks: Set<string>,
+): number {
+  return suite.tasks.filter((task) => selectedTasks.has(task.id)).length;
+}
+
+function isSuiteFullySelected(
+  suite: BenchmarkSuiteInfo,
+  selectedTasks: Set<string>,
+): boolean {
+  return (
+    suite.tasks.length > 0 &&
+    selectedTaskCount(suite, selectedTasks) === suite.tasks.length
+  );
+}
+
 export default function ModelsTab({
   onRunStarted,
   refreshToken,
@@ -60,7 +77,7 @@ export default function ModelsTab({
   const [system1Only, setSystem1Only] = useState(false);
   const [includeEmbeddings, setIncludeEmbeddings] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [selectedSuites, setSelectedSuites] = useState<Set<string>>(new Set());
+  const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [modelAction, setModelAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +104,11 @@ export default function ModelsTab({
     void getSuites()
       .then((response) => {
         setSuites(response.suites);
-        setSelectedSuites(new Set(response.suites.map((suite) => suite.id)));
+        setSelectedTasks(
+          new Set(
+            response.suites.flatMap((suite) => suite.tasks.map((task) => task.id)),
+          ),
+        );
       })
       .catch(() => setSuites([]));
     void getLeaderboard()
@@ -124,11 +145,23 @@ export default function ModelsTab({
     });
   };
 
-  const toggleSuite = (id: string) => {
-    setSelectedSuites((previous) => {
+  const toggleTask = (id: string) => {
+    setSelectedTasks((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSuiteTasks = (suite: BenchmarkSuiteInfo) => {
+    setSelectedTasks((previous) => {
+      const next = new Set(previous);
+      const removeAll = isSuiteFullySelected(suite, previous);
+      for (const task of suite.tasks) {
+        if (removeAll) next.delete(task.id);
+        else next.add(task.id);
+      }
       return next;
     });
   };
@@ -164,14 +197,22 @@ export default function ModelsTab({
       setError("Select at least one model before running a custom benchmark.");
       return;
     }
+    if (mode === "custom" && selectedTasks.size === 0) {
+      setError("Select at least one task before running a custom benchmark.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
+      const fullSuites = suites
+        .filter((suite) => isSuiteFullySelected(suite, selectedTasks))
+        .map((suite) => suite.id);
       const created = await startBenchmarkRun({
         mode,
         model_ids: mode === "custom" ? [...selected] : [],
-        suite_ids: mode === "custom" ? [...selectedSuites] : [],
+        suite_ids: mode === "custom" ? fullSuites : [],
+        task_ids: mode === "custom" ? [...selectedTasks] : [],
       });
       setNotice(
         `Run ${created.id.slice(0, 8)} started for ${created.selected_models.length} model(s).`,
@@ -190,6 +231,13 @@ export default function ModelsTab({
   };
 
   const taskCount = suites.reduce((total, suite) => total + suite.task_count, 0);
+  const taskIds = useMemo(
+    () => suites.flatMap((suite) => suite.tasks.map((task) => task.id)),
+    [suites],
+  );
+  const fullSuiteCount = suites.filter((suite) =>
+    isSuiteFullySelected(suite, selectedTasks),
+  ).length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -303,7 +351,7 @@ export default function ModelsTab({
             size="sm"
             onClick={() => setSelected(new Set(visibleModels.map((model) => model.id)))}
           >
-            Select All
+            Select All Models
           </Button>
           <Button
             size="sm"
@@ -438,11 +486,23 @@ export default function ModelsTab({
       <Card>
         <CardHeader
           title="Fixed Benchmark Suite"
-          subtitle={`Four suites · ${taskCount} fixed tasks. Every selected model receives identical prompts and tooling.`}
+          subtitle={`${suites.length} suites · ${taskCount} fixed tasks. Choose all models and tests, or pick specific models, suites, and individual tasks.`}
           action={
-            <span className="font-mono text-[11px] text-muted">
-              {selectedSuites.size} / {suites.length} suites selected
-            </span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button size="sm" onClick={() => setSelectedTasks(new Set(taskIds))}>
+                Select All Tests
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedTasks(new Set())}
+              >
+                Clear Tests
+              </Button>
+              <span className="font-mono text-[11px] text-muted">
+                {selectedTasks.size} / {taskCount} tasks · {fullSuiteCount} / {suites.length} suites selected
+              </span>
+            </div>
           }
         />
         {suites.length === 0 ? (
@@ -453,41 +513,58 @@ export default function ModelsTab({
         ) : (
           <ul className="grid grid-cols-1 gap-px bg-line lg:grid-cols-2">
             {suites.map((suite) => {
-              const isSelected = selectedSuites.has(suite.id);
+              const suiteCount = selectedTaskCount(suite, selectedTasks);
+              const suiteChecked = isSuiteFullySelected(suite, selectedTasks);
+              const suitePartiallySelected = suiteCount > 0 && !suiteChecked;
               return (
                 <li key={suite.id} className="bg-surface px-4 py-3">
-                  <label className="flex cursor-pointer items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSuite(suite.id)}
-                      className={`mt-0.5 size-4 shrink-0 accent-sky-400 ${focusRing}`}
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-ink">{suite.title}</span>
-                        <Pill tone={isSelected ? "good" : "neutral"}>
-                          {suite.task_count} task{suite.task_count === 1 ? "" : "s"}
-                        </Pill>
+                  <div className="flex items-start">
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={suiteChecked}
+                        ref={(node) => {
+                          if (node) node.indeterminate = suitePartiallySelected;
+                        }}
+                        onChange={() => toggleSuiteTasks(suite)}
+                        aria-label={`Select all tasks in ${suite.title}`}
+                        className={`mt-0.5 size-4 shrink-0 accent-sky-400 ${focusRing}`}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-ink">{suite.title}</span>
+                          <Pill tone={suiteChecked ? "good" : suitePartiallySelected ? "warn" : "neutral"}>
+                            {suiteCount} / {suite.task_count} tasks
+                          </Pill>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                          {suite.description}
+                        </p>
                       </div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                        {suite.description}
-                      </p>
-                      <ul className="mt-2 space-y-1">
-                        {suite.tasks.map((task) => (
-                          <li key={task.id} className="flex flex-wrap items-center gap-2 text-[11px]">
-                            <span className="text-ink/80">{task.title}</span>
-                            <Pill tone="neutral">{categoryLabel(task.category)}</Pill>
-                            {task.uses_tools ? (
-                              <span className="font-mono text-[10px] text-accent">
-                                {task.tool_env}
-                              </span>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </label>
+                    </label>
+                  </div>
+                  <ul className="mt-3 space-y-1.5 pl-7">
+                    {suite.tasks.map((task) => (
+                      <li key={task.id}>
+                        <label className="flex cursor-pointer items-center gap-2 text-[11px]">
+                          <input
+                            type="checkbox"
+                            checked={selectedTasks.has(task.id)}
+                            onChange={() => toggleTask(task.id)}
+                            aria-label={`Select task ${task.title}`}
+                            className={`size-3.5 shrink-0 accent-sky-400 ${focusRing}`}
+                          />
+                          <span className="min-w-0 flex-1 text-ink/80">{task.title}</span>
+                          <Pill tone="neutral">{categoryLabel(task.category)}</Pill>
+                          {task.uses_tools ? (
+                            <span className="font-mono text-[10px] text-accent">
+                              {task.tool_env}
+                            </span>
+                          ) : null}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               );
             })}
@@ -500,15 +577,15 @@ export default function ModelsTab({
             busy={busy}
             disabled={llmModels.length === 0}
           >
-            Run Full Test (All LLM Models)
+            Run All Models &amp; All Tests
           </Button>
           <Button
             variant="secondary"
             onClick={() => void run("custom")}
             busy={busy}
-            disabled={selected.size === 0}
+            disabled={selected.size === 0 || selectedTasks.size === 0}
           >
-            Run Selected Models &amp; Suites
+            Run Selected ({selected.size} models · {selectedTasks.size} tasks)
           </Button>
           <span className="text-[11px] text-muted">
             Runs execute strictly sequentially. Memory is released between models.

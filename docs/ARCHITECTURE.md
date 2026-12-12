@@ -59,17 +59,29 @@ A failed model does not abort the whole run. Its error is emitted, memory is sti
 
 ## Benchmark execution
 
-`POST /api/benchmarks/runs` accepts a `mode` of `full` (all discovered LLM models) or `custom` (explicit `model_ids` and `suite_ids`). The runner resolves the model list from live discovery, creates a SQLite run row with a UUID, then executes in a background asyncio task.
+`POST /api/benchmarks/runs` accepts a `mode` of `full` (all discovered LLM models) or `custom` (explicit `model_ids` and `suite_ids`). It also accepts optional `task_ids`: when non-empty, those exact tasks are selected and `suite_ids` is ignored by task selection. Unknown suite or task ids are rejected with HTTP 400. The runner resolves the model list from live discovery, creates a SQLite run row with a UUID, and stores `selected_models_json`, `selected_suites_json`, and `selected_tasks_json` before executing in a background asyncio task. Run summaries decode the last column back into `selected_tasks`.
 
 For each task:
 
 1. `task_started` is emitted.
 2. The hardware sampler begins taking snapshots every 0.5 seconds.
-3. Tool tasks run against an in-memory MCP environment for `site_analytics` or `multi_tool`. Other tasks send the prompt and fixture to the inference client.
+3. Tool tasks run against an in-memory MCP environment for `site_analytics`, `multi_tool`, or `blender_mcp`. Other tasks send the prompt and fixture to the inference client.
 4. The evaluator produces a bounded 0 to 100 score, a pass flag, and a breakdown stored with the result.
 5. `task_completed` carries the score, pass flag, and timing data.
 
 Token counts, time to first token, duration, tokens per second, peak RAM and VRAM, and average CPU and GPU utilization are stored with each task result.
+
+### 3D and Blender MCP suite
+
+`scene_3d_blender` adds three tasks without adding a provider dependency:
+
+| Task id | Category | Tool environment |
+| --- | --- | --- |
+| `threejs_gsap_card` | `scene_3d_web` | none (small code task) |
+| `threejs_gsap_stage` | `scene_3d_web` | none (medium code task) |
+| `blender_mcp_scene` | `blender_mcp` | `blender_mcp` |
+
+`BlenderMcpEnv` in `backend/app/benchmarks/mcp_tools.py` is a zero-install in-memory Blender MCP sandbox: it starts from a fixed `ProductStage` scene and registers `blender_get_scene_info`, `blender_create_object`, `blender_set_material`, `blender_set_camera_and_light`, `blender_animate_keyframe`, and `blender_render_preview`. `build_environment("blender_mcp")` creates a fresh copy per run, and `BenchmarkRunner._environment_factories` maps the environment name to that factory. `evaluate()` scores the tool trace and the mutated `scene_state()`; no external Blender executable is installed or contacted. The `best_3d_blender` advisor winner groups the `scene_3d_web` and `blender_mcp` categories.
 
 ## Hardware telemetry
 
@@ -124,7 +136,7 @@ The finder returns per-model fit assessments with the constraints used, so a use
 
 ## Storage and exports
 
-SQLite at `backend/data/benchmarks.db` stores run metadata, task results, score breakdowns, tool traces, raw outputs, and telemetry samples. The database is created on first start.
+SQLite at `backend/data/benchmarks.db` stores run metadata (including `selected_tasks_json`), task results, score breakdowns, tool traces, raw outputs, and telemetry samples. The database is created on first start; an existing database gains the `selected_tasks_json` column through a startup migration.
 
 - `GET /api/benchmarks/leaderboard` uses the newest result per model and task to build category winners and "When to Use Each Model" profiles.
 - `GET /api/benchmarks/runs/{run_id}/export.csv` exports one run as UTF-8 CSV.

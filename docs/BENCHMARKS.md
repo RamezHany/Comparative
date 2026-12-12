@@ -1,6 +1,6 @@
 # Benchmarks
 
-This document explains the five fixed suites, the eleven tasks they contain, and the deterministic scoring used to compare models. Every model receives the same prompts, fixtures, tool definitions, and turn limits, so scores stay comparable from run to run.
+This document explains the six fixed suites, the fourteen tasks they contain, and the deterministic scoring used to compare models. Every model receives the same prompts, fixtures, tool definitions, and turn limits, so scores stay comparable from run to run.
 
 ## Design principles
 
@@ -10,7 +10,7 @@ This document explains the five fixed suites, the eleven tasks they contain, and
 - **Bounded scores**: every evaluation returns a score from 0 to 100, rounded to two decimals. A score of 60 or above is a pass.
 - **Real execution**: the coding bugfix is scored by running the submitted Python in an isolated subprocess, not by string matching alone.
 
-Five suites, eleven tasks:
+Six suites, fourteen tasks:
 
 | Suite ID | Suite title | Tasks |
 | --- | --- | --- |
@@ -19,8 +19,9 @@ Five suites, eleven tasks:
 | `ideation` | Ideation & Product Strategy | 1 |
 | `multi_tool_orchestration` | Multi-Tool Calling & Orchestration | 1 |
 | `system1_decisions` | System 1 Decision Models (Noul, Choice & Score) | 3 |
+| `scene_3d_blender` | 3D Graphics (Three.js + GSAP) & Blender MCP | 3 |
 
-A run uses `full` mode for all discovered LLM models or `custom` mode for selected `model_ids` and `suite_ids`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle.
+A run uses `full` mode for all discovered LLM models or `custom` mode for selected `model_ids` and `suite_ids`. A custom run can also supply `task_ids` to select individual tasks; when present, `task_ids` take precedence over `suite_ids`. The dashboard selects every task by default and lets you toggle whole suites or single tasks, sending `suite_ids` for fully selected suites and `task_ids` for the exact task set. See [ARCHITECTURE.md](ARCHITECTURE.md) for the execution lifecycle.
 
 ## Suite 1: Website Management, SEO & Google Analytics MCP
 
@@ -166,6 +167,36 @@ Scoring checks: exact criterion key matches up to 75 points; valid `choice` sche
 Category `system1_score`. Two ordinal `score` decisions about a checkout outage returning HTTP 500 for all card payments since 09:15 UTC while conversion fell from 3.4% to 0.0%: `outage_severity` and `revenue_impact`, both on 0–3 scales.
 
 Scoring checks: numeric proximity to the target severity levels up to 75 points; valid `score` schema with bounded level values up to 25 points.
+
+## Suite 6: 3D Graphics (Three.js + GSAP) & Blender MCP
+
+Three tasks cover web-based 3D scenes and a tool-driven Blender scene. The two Three.js tasks are parsed from a fenced `tsx`, `ts`, or `js` code block; the Blender task runs against a built-in in-memory MCP sandbox.
+
+### Task `threejs_gsap_card`
+
+Category `scene_3d_web`. Small task. No tools; one turn.
+
+The model returns one self-contained code block that creates a `Scene`, a `PerspectiveCamera`, and a `WebGLRenderer`, builds a single hero mesh with a geometry, a material, and a light, animates a transform with `gsap.to()` or `gsap.timeline()` using an explicit duration and easing, drives rendering with `requestAnimationFrame`, handles resize, and cleans up with `dispose()` plus listener and animation-frame teardown. No external asset files are allowed.
+
+Scoring checks: a web code block, Three.js scene/camera/renderer/mesh/light, GSAP tween/timeline, duration/ease/transform references, and the render-loop, resize, and cleanup hooks.
+
+### Task `threejs_gsap_stage`
+
+Category `scene_3d_web`. Medium task. No tools; one turn.
+
+The model returns one code block with a `THREE.Group` of at least three distinct primitives, OrbitControls or an explicit multi-angle camera rig, a `Raycaster` with a pointer event that highlights the picked mesh, a sequenced `gsap.timeline()` that transitions both the camera and the group/meshes, a `requestAnimationFrame` loop, and full teardown (geometry/material/renderer `dispose()`, cancelled animation frame, removed listeners, killed timeline).
+
+Scoring checks: code depth, distinct primitives, group/lighting/controls, raycast picking and feedback, timeline with camera and mesh transitions, and cleanup hooks.
+
+### Task `blender_mcp_scene`
+
+Category `blender_mcp`. Medium task. Tool environment `blender_mcp`; all six tools are required; up to 5 turns.
+
+The sandbox is built-in `BlenderMcpEnv`, a deterministic in-memory Blender scene with **no external Blender installation needed**. Nothing is installed or downloaded: the model calls six MCP tools against inspectable scene state — `blender_get_scene_info`, `blender_create_object`, `blender_set_material`, `blender_set_camera_and_light`, `blender_animate_keyframe`, and `blender_render_preview`.
+
+The model inspects the starting scene, creates a plane backdrop and a torus or UV-sphere hero, binds a PBR material with a `#RRGGBB` color and metallic/roughness values, aims the camera at the hero and configures the key light, records a keyframe clip, and renders a preview. The final English answer must quote only values the tools returned.
+
+Scoring checks: each required tool call, live scene mutation (created objects, bound material, updated camera target, recorded keyframes, rendered preview), summary terms, and numeric grounding.
 
 ## How scoring works
 

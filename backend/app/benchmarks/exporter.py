@@ -69,6 +69,7 @@ WINNER_TAGS = (
     "best_ui_planning",
     "best_ideation",
     "best_multi_tool",
+    "best_3d_blender",
     "best_system1_decisions",
     "fastest_model",
     "lightest_footprint",

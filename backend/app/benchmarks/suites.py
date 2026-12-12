@@ -33,6 +33,15 @@ MULTI_TOOLS = (
     "webhook_dispatch",
 )
 
+BLENDER_MCP_TOOLS = (
+    "blender_get_scene_info",
+    "blender_create_object",
+    "blender_set_material",
+    "blender_set_camera_and_light",
+    "blender_animate_keyframe",
+    "blender_render_preview",
+)
+
 BUGGY_RATE_LIMITER = '''from __future__ import annotations
 
 import time
@@ -216,6 +225,44 @@ Context: account ACC-1042 (Northwind Labs) is at risk. You must:
 You may additionally call seo_audit_page or webhook_dispatch if useful, but the six steps above are mandatory.
 
 Give a final English synthesis that quotes the exact customer name, MRR, health score, invoice amount, days overdue, funnel step and drop-off percentage. Explicitly describe how you recovered from any tool error. Do not invent values that tools did not return."""
+
+
+THREEJS_GSAP_CARD_PROMPT = """Build a self-contained Three.js + GSAP 3D showcase card.
+
+Return ONE fenced code block tagged tsx, ts, or js containing the complete implementation. Requirements:
+- create a Scene, a PerspectiveCamera, and a WebGLRenderer, and size the renderer to its container;
+- build one visual hero with a geometry, a material, and a Mesh, and add at least one light;
+- animate the hero with gsap.to or gsap.timeline using an explicit duration and easing curve, targeting a transform such as rotation or position;
+- drive rendering with a requestAnimationFrame loop;
+- handle window resize and clean up with dispose() plus removeEventListener or cancelAnimationFrame.
+
+Do not include prose inside the code block and do not rely on external asset files."""
+
+
+THREEJS_GSAP_STAGE_PROMPT = """Build a multi-object, interactive Three.js + GSAP product stage.
+
+Return ONE fenced code block tagged tsx, ts, or js containing the complete implementation. Requirements:
+- create a THREE.Group holding at least three distinct meshes built from different primitives (for example box, sphere, cylinder, or torus geometry);
+- support OrbitControls or an explicit multi-angle camera rig so the viewer can change the camera angle;
+- use a Raycaster with a pointer event to pick a mesh and highlight the picked object;
+- choreograph a sequenced gsap.timeline() that transitions both the camera and the group/meshes, with explicit duration and easing;
+- add a requestAnimationFrame render loop;
+- fully clean up with geometry/material/renderer dispose(), cancelAnimationFrame, removed event listeners, and a killed GSAP timeline.
+
+Keep the code self-contained. Do not include explanatory prose inside the code block."""
+
+
+BLENDER_MCP_SCENE_PROMPT = """Build and render a small 3D product scene with the six Blender MCP tools provided. No external Blender installation is needed.
+
+Work in this exact order:
+1. Call blender_get_scene_info and note the scene name, render engine, resolution, frame range, camera, and light settings.
+2. Call blender_create_object twice or more: create a 'plane' backdrop and a hero object with mesh_type 'torus' or 'uv_sphere'. Use arrays of three numbers for location and scale.
+3. Call blender_set_material on the hero object you created. Use a valid #RRGGBB color and metallic and roughness values between 0 and 1.
+4. Call blender_set_camera_and_light with a three-number camera_location, look_at_object set to the hero object you created, and explicit key_light_energy and light_color_temp values.
+5. Call blender_animate_keyframe on the hero object with property 'location', 'rotation_euler', or 'scale', and with end_frame strictly greater than start_frame.
+6. Call blender_render_preview with explicit samples and output_path values.
+
+Then write the final answer in English. Summarize the scene name, engine, resolution, frame range, the exact objects and mesh types you created, the exact material color/metallic/roughness, the exact camera location and target, light energy and color temperature, the exact keyframe clip frames and values, and the exact render status, samples, output path, engine, and render time. Quote only values the tools actually returned. Never invent numbers that the tools did not return."""
 
 
 S1_NOUL_STATE = (
@@ -479,6 +526,43 @@ SUITES: tuple[BenchmarkSuite, ...] = (
             ),
         ),
     ),
+    BenchmarkSuite(
+        id="scene_3d_blender",
+        title="3D Graphics (Three.js + GSAP) & Blender MCP",
+        description=(
+            "Small and medium Three.js + GSAP scene implementations plus a zero-install "
+            "Blender MCP sandbox task covering scene setup, materials, lighting, animation, and rendering."
+        ),
+        tasks=(
+            BenchmarkTask(
+                id="threejs_gsap_card",
+                title="Three.js + GSAP 3D showcase card",
+                category="scene_3d_web",
+                suite_id="scene_3d_blender",
+                prompt=THREEJS_GSAP_CARD_PROMPT,
+                max_turns=1,
+            ),
+            BenchmarkTask(
+                id="threejs_gsap_stage",
+                title="Interactive Three.js + GSAP product stage",
+                category="scene_3d_web",
+                suite_id="scene_3d_blender",
+                prompt=THREEJS_GSAP_STAGE_PROMPT,
+                max_turns=1,
+            ),
+            BenchmarkTask(
+                id="blender_mcp_scene",
+                title="Blender MCP product scene and preview render",
+                category="blender_mcp",
+                suite_id="scene_3d_blender",
+                prompt=BLENDER_MCP_SCENE_PROMPT,
+                tool_env="blender_mcp",
+                tools=BLENDER_MCP_TOOLS,
+                required_tools=BLENDER_MCP_TOOLS,
+                max_turns=5,
+            ),
+        ),
+    ),
 )
 
 
@@ -495,12 +579,18 @@ def get_task(task_id: str) -> BenchmarkTask | None:
     return next((task for task in all_tasks() if task.id == task_id), None)
 
 
-def select_tasks(suite_ids: list[str] | None) -> tuple[BenchmarkTask, ...]:
-    """Return tasks for the requested suites, or all tasks when no filter is given."""
+def select_tasks(
+    suite_ids: list[str] | None, task_ids: list[str] | None = None
+) -> tuple[BenchmarkTask, ...]:
+    """Return tasks selected by id, by suite, or every task when no filter is given."""
+    tasks = all_tasks()
+    if task_ids:
+        wanted_tasks = set(task_ids)
+        return tuple(task for task in tasks if task.id in wanted_tasks)
     if not suite_ids:
-        return all_tasks()
-    wanted = set(suite_ids)
-    return tuple(task for task in all_tasks() if task.suite_id in wanted)
+        return tasks
+    wanted_suites = set(suite_ids)
+    return tuple(task for task in tasks if task.suite_id in wanted_suites)
 
 
 def suite_summaries() -> list[dict[str, Any]]:

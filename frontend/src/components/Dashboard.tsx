@@ -179,7 +179,7 @@ export default function Dashboard() {
             AI Local Bench
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Strictly sequential evaluation of Ollama and LM Studio models across a fixed eight-task suite.
+            Strictly sequential evaluation of Ollama and LM Studio models across fixed benchmark suites.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">

@@ -105,6 +105,7 @@ export interface RunCreateRequest {
   mode: RunMode;
   model_ids: string[];
   suite_ids: string[];
+  task_ids?: string[];
 }
 
 export interface RunSummary {
@@ -126,6 +127,7 @@ export interface BenchmarkRunSummary {
   mode: string;
   selected_models: string[];
   selected_suites: string[];
+  selected_tasks?: string[];
   summary: RunSummary | null;
   error: string | null;
 }

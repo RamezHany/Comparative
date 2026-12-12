@@ -15,7 +15,7 @@ from typing import Any, Callable
 from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
-from app.benchmarks.suites import SUITES, BenchmarkTask, select_tasks
+from app.benchmarks.suites import SUITES, BenchmarkTask, all_tasks, select_tasks
 from app.db import Database, db
 from app.schemas import (
     BenchmarkRunDetail,
@@ -82,6 +82,7 @@ class BenchmarkRunner:
         self._environment_factories: dict[str, Callable[[], ToolEnvironment]] = {
             "site_analytics": lambda: build_environment("site_analytics"),
             "multi_tool": lambda: build_environment("multi_tool"),
+            "blender_mcp": lambda: build_environment("blender_mcp"),
         }
 
     @property
@@ -93,6 +94,7 @@ class BenchmarkRunner:
         mode: str = "full",
         model_ids: Sequence[str] | None = None,
         suite_ids: Sequence[str] | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Create a run, launch it in the background, and return its initial row."""
         if mode not in {"full", "custom"}:
@@ -103,7 +105,11 @@ class BenchmarkRunner:
             raise ValueError(
                 f"Unknown suite ids: {', '.join(sorted(unknown_suites))}"
             )
-        tasks = select_tasks(selected_suites)
+        selected_tasks = list(task_ids or [])
+        unknown_tasks = set(selected_tasks) - {task.id for task in all_tasks()}
+        if unknown_tasks:
+            raise ValueError(f"Unknown task ids: {', '.join(sorted(unknown_tasks))}")
+        tasks = select_tasks(selected_suites, selected_tasks)
         async with self._lock:
             if self._active_run_id is not None:
                 raise RunConflictError(
@@ -121,9 +127,12 @@ class BenchmarkRunner:
                 mode=mode,
                 selected_models_json=json.dumps([model.id for model in models]),
                 selected_suites_json=json.dumps(selected_suites),
+                selected_tasks_json=json.dumps(selected_tasks),
             )
             self._active_run_id = run_id
-            asyncio.create_task(self._execute(run_id, models, tasks, selected_suites))
+            asyncio.create_task(
+                self._execute(run_id, models, tasks, selected_suites, selected_tasks)
+            )
             return {
                 "id": run_id,
                 "created_at": created_at,
@@ -132,6 +141,7 @@ class BenchmarkRunner:
                 "mode": mode,
                 "selected_models": [model.id for model in models],
                 "selected_suites": selected_suites,
+                "selected_tasks": selected_tasks,
                 "summary": None,
                 "error": None,
             }
@@ -167,11 +177,12 @@ class BenchmarkRunner:
         model: DiscoveredModel,
         base_tasks: Sequence[BenchmarkTask],
         selected_suites: Sequence[str],
+        selected_tasks: Sequence[str] = (),
     ) -> tuple[BenchmarkTask, ...]:
         """Restrict decision-only models to System 1 tasks in an unfiltered run."""
         capabilities = set(model.capabilities or [])
         decision_only = "decision" in capabilities and "completion" not in capabilities
-        if decision_only and not selected_suites:
+        if decision_only and not selected_suites and not selected_tasks:
             system1_tasks = tuple(
                 task for task in base_tasks if task.suite_id == "system1_decisions"
             )
@@ -249,6 +260,7 @@ class BenchmarkRunner:
         models: Sequence[DiscoveredModel],
         tasks: Sequence[BenchmarkTask],
         selected_suites: Sequence[str] = (),
+        selected_tasks: Sequence[str] = (),
     ) -> None:
         summary: dict[str, Any] = {
             "models_total": len(models),
@@ -265,7 +277,7 @@ class BenchmarkRunner:
                 if self._cancelled(run_id):
                     break
                 model_tasks = self._select_tasks_for_model(
-                    model, tasks, selected_suites
+                    model, tasks, selected_suites, selected_tasks
                 )
                 await self._emit(
                     run_id,

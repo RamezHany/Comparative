@@ -156,10 +156,12 @@ Open **Benchmark & Models**. The **Providers & Discovery** card shows whether Ol
 
 The **Discovered Models** list supports search, provider filtering, and direct **Load** / **Unload** buttons. Loading a model always releases everything else first, so only one model occupies inference memory at a time.
 
-At the bottom, the **Fixed Benchmark Suite** card lists the four suites and eight tasks. Every selected model receives identical prompts, fixtures, and tools.
+At the bottom, the **Fixed Benchmark Suite** card lists the six suites and fourteen tasks. Every selected model receives identical prompts, fixtures, and tools.
 
-- **Full Benchmark** — `Run Full Test (All LLM Models)` uses all discovered generative models and all fixed tasks. Choose this for a complete comparison.
-- **Custom Benchmark** — `Run Selected Models & Suites` uses only the models and suites you tick. This is the mode to use for a newly downloaded model: run `lms get ...` or `ollama pull ...`, click **Refresh Models**, tick the new model, optionally narrow the suites, then start. `Untested Only` selects models that have no leaderboard profile yet.
+- **Full Benchmark** — `Run All Models & All Tests` uses all discovered generative models and all fixed tasks. Choose this for a complete comparison.
+- **Custom Benchmark** — `Run Selected (N models · M tasks)` uses only the models and tests you tick. This is the mode to use for a newly downloaded model: run `lms get ...` or `ollama pull ...`, click **Refresh Models**, tick the new model, then narrow the tests. `Select All Models` and `Clear` control models; `Select All Tests`, `Clear Tests`, each suite checkbox, and each per-task checkbox control tests. A partially selected suite shows an indeterminate checkbox. `Untested Only` selects models that have no leaderboard profile yet.
+
+Suite 6 adds Three.js + GSAP scenes and a Blender MCP task. The `blender_mcp_scene` task runs automatically inside a built-in in-memory sandbox — no external Blender installation, add-on, or download is needed. Your model and test choices are sent to the API as `model_ids`, `suite_ids` (fully selected suites), and `task_ids` (the exact selected tasks).
 
 ### Follow the run live
 
@@ -182,7 +184,7 @@ A run keeps executing on the backend. Reopen the dashboard (or return to **Live 
 
 Open **Comparison & Advisor**. Choose **Global Leaderboard (Latest per Model)** for the newest result per model and task, or **Historical Run** to restrict the report to one run.
 
-- **Category Winners** shows the awarded models for `best_overall`, `best_seo_analytics_mcp`, `best_coding_bugfix`, `best_ui_planning`, `best_ideation`, `best_multi_tool`, `fastest_model`, and `lightest_footprint`.
+- **Category Winners** shows the awarded models for `best_overall`, `best_seo_analytics_mcp`, `best_coding_bugfix`, `best_ui_planning`, `best_ideation`, `best_multi_tool`, `best_3d_blender`, `best_system1_decisions`, `fastest_model`, and `lightest_footprint`.
 - **When to Use Each Model** gives each model a verdict built from its per-category scores, pass rate, speed, and memory footprint, plus explicit **Recommended for** and **Avoid for** lists. A score of 60 or above counts as a pass.
 - **Category Score Matrix & Visual Comparison** scales bars across the compared models; latency and memory bars are inverted so longer is always better.
 
