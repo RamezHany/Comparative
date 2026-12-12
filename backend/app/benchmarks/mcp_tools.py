@@ -1,4 +1,4 @@
-"""Deterministic in-memory MCP sandboxes for SEO, Analytics, and enterprise tools."""
+"""Deterministic in-memory MCP sandboxes for SEO, Analytics, enterprise tools, and Blender."""
 
 from __future__ import annotations
 
@@ -43,10 +43,68 @@ def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     }
 
 
+def _vector_property(description: str) -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": {"type": "number"},
+        "description": description,
+    }
+
+
+def _number_property(
+    description: str, *, minimum: float | None = None, maximum: float | None = None
+) -> dict[str, Any]:
+    result: dict[str, Any] = {"type": "number", "description": description}
+    if minimum is not None:
+        result["minimum"] = minimum
+    if maximum is not None:
+        result["maximum"] = maximum
+    return result
+
+
 def _pct_delta(current: float, previous: float) -> float:
     if previous == 0:
         return 0.0
     return round((current - previous) / abs(previous) * 100.0, 2)
+
+
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _unit_number(value: Any) -> float | None:
+    number = _finite_number(value)
+    return number if number is not None and 0.0 <= number <= 1.0 else None
+
+
+def _vector3(value: Any) -> list[float] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    components: list[float] = []
+    for component in value:
+        number = _finite_number(component)
+        if number is None:
+            return None
+        components.append(number)
+    return components
+
+
+def _animation_value(value: Any) -> float | list[float] | None:
+    number = _finite_number(value)
+    return number if number is not None else _vector3(value)
+
+
+def _color_hex(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        return text.lower()
+    if re.fullmatch(r"#[0-9a-fA-F]{3}", text):
+        return "#" + "".join(char * 2 for char in text[1:]).lower()
+    return None
 
 
 class ToolEnvironment:
@@ -668,6 +726,362 @@ class SiteAnalyticsMcpEnv(ToolEnvironment):
         }
 
 
+_BLENDER_MESH_TYPES = ("cube", "uv_sphere", "cylinder", "torus", "plane")
+_BLENDER_ANIMATION_PROPERTIES = ("location", "rotation_euler", "scale")
+
+
+class BlenderMcpEnv(ToolEnvironment):
+    """Zero-install Blender MCP sandbox with deterministic, inspectable scene state."""
+
+    INITIAL_STATE: dict[str, Any] = {
+        "scene_name": "ProductStage",
+        "render_engine": "CYCLES",
+        "resolution": [1920, 1080],
+        "frame_range": [1, 120],
+        "active_camera": "Camera",
+        "camera_location": [4.0, -4.0, 3.0],
+        "camera_target": "Cube",
+        "key_light_energy": 250.0,
+        "light_color_temp": 5600,
+        "objects": {
+            "Cube": {
+                "type": "cube",
+                "location": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0],
+                "material": None,
+                "keyframes": [],
+            }
+        },
+        "materials": {},
+        "renders": [],
+    }
+
+    def __init__(self) -> None:
+        super().__init__("blender_mcp")
+        self.state = deepcopy(self.INITIAL_STATE)
+        self._register_tools()
+
+    def scene_state(self) -> dict[str, Any]:
+        """Return a detached copy of the live scene state for verification."""
+        return deepcopy(self.state)
+
+    def _register_tools(self) -> None:
+        value_schema = {
+            "anyOf": [_number_property("Scalar value"), _vector_property("Vector value")],
+        }
+        specs: list[tuple[ToolSpec, Handler]] = [
+            (
+                ToolSpec(
+                    "blender_get_scene_info",
+                    "Inspect the active Blender scene: settings, objects, materials, and renders.",
+                    _schema({}, []),
+                ),
+                self._blender_get_scene_info,
+            ),
+            (
+                ToolSpec(
+                    "blender_create_object",
+                    "Create or update a mesh object with a location and scale in the active scene.",
+                    _schema(
+                        {
+                            "name": _string_property("Unique object name"),
+                            "mesh_type": {
+                                "type": "string",
+                                "enum": list(_BLENDER_MESH_TYPES),
+                            },
+                            "location": _vector_property("World-space location [x, y, z]"),
+                            "scale": _vector_property("Object scale [x, y, z]"),
+                        },
+                        ["name", "mesh_type"],
+                    ),
+                ),
+                self._blender_create_object,
+            ),
+            (
+                ToolSpec(
+                    "blender_set_material",
+                    "Create and bind a PBR material with a hex color, metallic, and roughness.",
+                    _schema(
+                        {
+                            "object_name": _string_property("Existing object name"),
+                            "color_hex": _string_property("Base color as #RRGGBB or #RGB"),
+                            "metallic": _number_property(
+                                "Metallic factor from 0 to 1", minimum=0.0, maximum=1.0
+                            ),
+                            "roughness": _number_property(
+                                "Roughness factor from 0 to 1", minimum=0.0, maximum=1.0
+                            ),
+                        },
+                        ["object_name", "color_hex", "metallic", "roughness"],
+                    ),
+                ),
+                self._blender_set_material,
+            ),
+            (
+                ToolSpec(
+                    "blender_set_camera_and_light",
+                    "Aim the camera at an existing object and configure the key light.",
+                    _schema(
+                        {
+                            "camera_location": _vector_property(
+                                "Camera world-space location [x, y, z]"
+                            ),
+                            "look_at_object": _string_property("Existing object to target"),
+                            "key_light_energy": _number_property(
+                                "Key light energy in watts", minimum=0.0
+                            ),
+                            "light_color_temp": _number_property(
+                                "Key light color temperature in Kelvin", minimum=1.0
+                            ),
+                        },
+                        ["camera_location", "look_at_object", "key_light_energy"],
+                    ),
+                ),
+                self._blender_set_camera_and_light,
+            ),
+            (
+                ToolSpec(
+                    "blender_animate_keyframe",
+                    "Record one start-to-end keyframe clip on an object property.",
+                    _schema(
+                        {
+                            "object_name": _string_property("Existing object name"),
+                            "property": {
+                                "type": "string",
+                                "enum": list(_BLENDER_ANIMATION_PROPERTIES),
+                            },
+                            "start_frame": _number_property("Start frame"),
+                            "end_frame": _number_property("End frame, greater than start frame"),
+                            "start_value": {**value_schema, "description": "Value at start frame"},
+                            "end_value": {**value_schema, "description": "Value at end frame"},
+                        },
+                        [
+                            "object_name",
+                            "property",
+                            "start_frame",
+                            "end_frame",
+                            "start_value",
+                            "end_value",
+                        ],
+                    ),
+                ),
+                self._blender_animate_keyframe,
+            ),
+            (
+                ToolSpec(
+                    "blender_render_preview",
+                    "Render a deterministic preview once the scene has an object beyond the default Cube.",
+                    _schema(
+                        {
+                            "samples": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Cycles sample count",
+                            },
+                            "output_path": _string_property("Preview image path"),
+                        },
+                        [],
+                    ),
+                ),
+                self._blender_render_preview,
+            ),
+        ]
+        for spec, handler in specs:
+            self.register(spec, handler)
+
+    def _missing_object(self, name: str) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "error": f"Object '{name}' does not exist in the active scene.",
+            "available_objects": sorted(self.state["objects"]),
+        }
+
+    def _blender_get_scene_info(self, _arguments: dict[str, Any]) -> dict[str, Any]:
+        state = self.scene_state()
+        return {
+            "ok": True,
+            **state,
+            "object_count": len(state["objects"]),
+            "material_count": len(state["materials"]),
+            "render_count": len(state["renders"]),
+        }
+
+    def _blender_create_object(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        name = str(arguments.get("name", "")).strip()
+        mesh_type = str(arguments.get("mesh_type", "")).strip().lower()
+        if not name:
+            return {"ok": False, "error": "Object name must not be empty."}
+        if mesh_type not in _BLENDER_MESH_TYPES:
+            return {
+                "ok": False,
+                "error": f"Unsupported mesh type '{mesh_type}'.",
+                "supported_mesh_types": list(_BLENDER_MESH_TYPES),
+            }
+        location = _vector3(arguments.get("location", [0.0, 0.0, 0.0]))
+        scale = _vector3(arguments.get("scale", [1.0, 1.0, 1.0]))
+        if location is None or scale is None:
+            return {
+                "ok": False,
+                "error": "location and scale must be arrays of exactly three numbers.",
+            }
+        previous = self.state["objects"].get(name, {})
+        created = not previous
+        self.state["objects"][name] = {
+            "type": mesh_type,
+            "location": location,
+            "scale": scale,
+            "material": previous.get("material"),
+            "keyframes": list(previous.get("keyframes") or []),
+        }
+        return {
+            "ok": True,
+            "status": "created" if created else "updated",
+            "name": name,
+            "mesh_type": mesh_type,
+            "location": location,
+            "scale": scale,
+            "object_count": len(self.state["objects"]),
+        }
+
+    def _blender_set_material(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        name = str(arguments.get("object_name", "")).strip()
+        if name not in self.state["objects"]:
+            return self._missing_object(name)
+        color = _color_hex(arguments.get("color_hex"))
+        metallic = _unit_number(arguments.get("metallic"))
+        roughness = _unit_number(arguments.get("roughness"))
+        errors: list[str] = []
+        if color is None:
+            errors.append("color_hex must be a hex color such as #4A90E2.")
+        if metallic is None:
+            errors.append("metallic must be a number from 0 to 1.")
+        if roughness is None:
+            errors.append("roughness must be a number from 0 to 1.")
+        if errors:
+            return {"ok": False, "error": " ".join(errors)}
+        material_name = f"{name}_material"
+        material = {
+            "object_name": name,
+            "color_hex": color,
+            "metallic": metallic,
+            "roughness": roughness,
+        }
+        self.state["materials"][material_name] = material
+        self.state["objects"][name]["material"] = material_name
+        return {
+            "ok": True,
+            "status": "bound",
+            "material_name": material_name,
+            **material,
+        }
+
+    def _blender_set_camera_and_light(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        location = _vector3(arguments.get("camera_location"))
+        if location is None:
+            return {
+                "ok": False,
+                "error": "camera_location must be an array of exactly three numbers.",
+            }
+        target = str(arguments.get("look_at_object", "")).strip()
+        if target not in self.state["objects"]:
+            return self._missing_object(target)
+        energy = _finite_number(arguments.get("key_light_energy"))
+        if energy is None or energy < 0.0:
+            return {"ok": False, "error": "key_light_energy must be a non-negative number."}
+        temperature = _finite_number(arguments.get("light_color_temp", 5600))
+        if temperature is None or temperature <= 0.0:
+            return {"ok": False, "error": "light_color_temp must be a positive number."}
+        self.state["camera_location"] = location
+        self.state["camera_target"] = target
+        self.state["active_camera"] = "Camera"
+        self.state["key_light_energy"] = energy
+        self.state["light_color_temp"] = int(temperature)
+        return {
+            "ok": True,
+            "status": "configured",
+            "active_camera": self.state["active_camera"],
+            "camera_location": location,
+            "camera_target": target,
+            "key_light_energy": energy,
+            "light_color_temp": self.state["light_color_temp"],
+        }
+
+    def _blender_animate_keyframe(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        name = str(arguments.get("object_name", "")).strip()
+        if name not in self.state["objects"]:
+            return self._missing_object(name)
+        prop = str(arguments.get("property", "")).strip().lower()
+        if prop not in _BLENDER_ANIMATION_PROPERTIES:
+            return {
+                "ok": False,
+                "error": f"Unsupported animation property '{prop}'.",
+                "supported_properties": list(_BLENDER_ANIMATION_PROPERTIES),
+            }
+        start = _finite_number(arguments.get("start_frame"))
+        end = _finite_number(arguments.get("end_frame"))
+        if start is None or end is None:
+            return {"ok": False, "error": "start_frame and end_frame must be numbers."}
+        if end <= start:
+            return {
+                "ok": False,
+                "error": "end_frame must be greater than start_frame.",
+                "start_frame": start,
+                "end_frame": end,
+            }
+        start_value = _animation_value(arguments.get("start_value"))
+        end_value = _animation_value(arguments.get("end_value"))
+        if start_value is None or end_value is None:
+            return {
+                "ok": False,
+                "error": "start_value and end_value must be numbers or vectors of three numbers.",
+            }
+        clip = {
+            "property": prop,
+            "start_frame": int(start),
+            "end_frame": int(end),
+            "start_value": start_value,
+            "end_value": end_value,
+        }
+        self.state["objects"][name]["keyframes"].append(clip)
+        return {
+            "ok": True,
+            "status": "keyframed",
+            "object_name": name,
+            **clip,
+            "keyframe_count": len(self.state["objects"][name]["keyframes"]),
+        }
+
+    def _blender_render_preview(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if len(self.state["objects"]) < 2:
+            return {
+                "ok": False,
+                "error": (
+                    "Nothing new to render: create at least one object beyond 'Cube' "
+                    "before calling blender_render_preview."
+                ),
+                "object_count": len(self.state["objects"]),
+            }
+        samples = arguments.get("samples", 32)
+        if isinstance(samples, bool) or not isinstance(samples, int) or samples <= 0:
+            return {"ok": False, "error": "samples must be a positive integer."}
+        output_path = str(arguments.get("output_path") or "").strip()
+        if not output_path:
+            output_path = "./renders/productstage_preview.png"
+        record = {
+            "scene_name": self.state["scene_name"],
+            "status": "rendered",
+            "engine": self.state["render_engine"],
+            "samples": samples,
+            "output_path": output_path,
+            "render_time_sec": 1.42,
+            "resolution": list(self.state["resolution"]),
+            "frame": int(self.state["frame_range"][0]),
+            "objects": sorted(self.state["objects"]),
+        }
+        self.state["renders"].append(record)
+        return {"ok": True, **record, "render_count": len(self.state["renders"])}
+
+
 class MultiToolEnv(ToolEnvironment):
     """Enterprise ecosystem with ten tools, including recoverable SQL errors."""
 
@@ -984,4 +1398,6 @@ def build_environment(name: str) -> ToolEnvironment:
         return SiteAnalyticsMcpEnv()
     if name == "multi_tool":
         return MultiToolEnv()
+    elif name == "blender_mcp":
+        return BlenderMcpEnv()
     raise ValueError(f"Unknown tool environment: {name}")

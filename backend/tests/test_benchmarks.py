@@ -810,12 +810,12 @@ async def test_runner_enforces_strict_sequential_model_execution(
         for call in calls[loads[1] + 1 : unloads[1]]
         if call[0] == "task"
     ]
-    assert len(tasks_after_first_load) == len(tasks_after_second_load) == 15
+    assert len(tasks_after_first_load) == len(tasks_after_second_load) == 19
     assert {call[1] for call in tasks_after_first_load} == {"ollama:model-a"}
     assert {call[1] for call in tasks_after_second_load} == {"ollama:model-b"}
 
     results = await runner.get_task_results(run_id)
-    assert len(results) == 22
+    assert len(results) == 28
     assert len({result["model_id"] for result in results}) == 2
     assert all(result["peak_vram_mb"] == 4200.0 for result in results)
 
@@ -917,6 +917,7 @@ def test_advisor_report_and_csv_exports() -> None:
         "best_ui_planning",
         "best_ideation",
         "best_multi_tool",
+        "best_3d_blender",
         "best_system1_decisions",
         "fastest_model",
         "lightest_footprint",
@@ -1000,7 +1001,12 @@ def test_benchmark_api_endpoints(api_client: TestClient, monkeypatch: Any) -> No
     }
     runner = routes.benchmark_runner
 
-    async def fake_start(mode: str, model_ids: Any = None, suite_ids: Any = None) -> dict[str, Any]:
+    async def fake_start(
+        mode: str,
+        model_ids: Any = None,
+        suite_ids: Any = None,
+        task_ids: Any = None,
+    ) -> dict[str, Any]:
         return created
 
     async def fake_list(limit: int = 100) -> list[dict[str, Any]]:
@@ -1032,8 +1038,8 @@ def test_benchmark_api_endpoints(api_client: TestClient, monkeypatch: Any) -> No
     suites_response = api_client.get("/api/benchmarks/suites")
     assert suites_response.status_code == 200
     suites_payload = suites_response.json()
-    assert suites_payload["total_tasks"] == 11
-    assert len(suites_payload["suites"]) == 5
+    assert suites_payload["total_tasks"] == 14
+    assert len(suites_payload["suites"]) == 6
 
     post_response = api_client.post(
         "/api/benchmarks/runs",
@@ -1155,8 +1161,9 @@ def test_suite_definitions_are_fixed_and_complete() -> None:
         "ideation",
         "multi_tool_orchestration",
         "system1_decisions",
+        "scene_3d_blender",
     ]
     tasks = [task for suite in SUITES for task in suite.tasks]
-    assert len(tasks) == 11
-    assert len({task.id for task in tasks}) == 11
+    assert len(tasks) == 14
+    assert len({task.id for task in tasks}) == 14
     assert all(task.prompt and task.title for task in tasks)

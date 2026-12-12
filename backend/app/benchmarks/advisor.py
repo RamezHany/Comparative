@@ -12,6 +12,7 @@ CATEGORY_GROUPS: dict[str, tuple[str, ...]] = {
     "best_ui_planning": ("coding_ui", "planning"),
     "best_ideation": ("ideation",),
     "best_multi_tool": ("multi_tool",),
+    "best_3d_blender": ("scene_3d_web", "blender_mcp"),
     "best_system1_decisions": ("system1_noul", "system1_choice", "system1_score"),
 }
 
@@ -24,6 +25,8 @@ CATEGORY_LABELS: dict[str, str] = {
     "planning": "concrete system architecture planning",
     "ideation": "distinct product growth experiments",
     "multi_tool": "chained enterprise tool calling and error recovery",
+    "scene_3d_web": "Three.js and GSAP 3D scene implementation",
+    "blender_mcp": "Blender MCP scene setup, animation, and rendering",
     "system1_noul": "noul probability decisions on support and security events",
     "system1_choice": "choice-based routing decisions across departments",
     "system1_score": "score-based severity grading of production incidents",

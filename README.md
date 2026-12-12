@@ -2,7 +2,7 @@
 
 # AI Local Bench
 
-Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eleven fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
+Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on fourteen fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
@@ -23,7 +23,7 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 - **Hardware-Fit Model Finder.** Compares live CPU, RAM, and GPU data with discovered model metadata through the `/api/finder/*` endpoints, so you can see which local models fit your machine before starting a run.
 - **Persistent Background Runs across tab closures.** Progress streams over Server-Sent Events. The runner buffers each run's events, so closing or refreshing a tab and reopening the run replays progress and resumes the live stream.
 - **`.env` Username/Password Protection.** Set `BENCH_AUTH_USERNAME`, `BENCH_AUTH_PASSWORD`, and `BENCH_AUTH_SECRET` to require a local login with a signed session.
-- **5 Fixed Suites / 11 Tasks.** The same prompts, fixtures, and tool sandboxes for every model, covering SEO and Google Analytics MCP, coding and technical planning, ideation, multi-tool orchestration, and System 1 decisions.
+- **6 Fixed Suites / 14 Tasks.** The same prompts, fixtures, and tool sandboxes for every model, covering SEO and Google Analytics MCP, coding and technical planning, ideation, multi-tool orchestration, System 1 decisions, Three.js + GSAP 3D scenes, and an automatic zero-install Blender MCP sandbox. Select all models and tests, or pick specific models, suites, and individual tasks.
 - **System 1 and System 2 Coverage.** Alongside System 2 generative models evaluated through the provider chat APIs, the tool runs System 1 decision suites against any Ollama model served at `/v1/systemone` (`togethercomputer/tev1`, pulled with `ollama pull tev1`, is just one example), with a structured JSON fallback for System 2 chat models. See the [Usage Guide](docs/USAGE_GUIDE.md) for provider setup.
 - **Hardware Telemetry.** Live CPU, RAM, and NVIDIA GPU metrics from `psutil` and `nvidia-smi`, sampled during each task and summarized as peak VRAM and RAM with average CPU and GPU utilization.
 - **"When to Use Each Model" Advisor.** Aggregates the newest result per model and task into category winners, per-model strengths and weaknesses, and plain-English recommendations.
@@ -124,8 +124,8 @@ Base URL: `http://127.0.0.1:8000`. Interactive OpenAPI documentation is at `/doc
 | `POST` | `/api/models/unload` | Unload one model |
 | `POST` | `/api/models/unload-all` | Release all loaded models |
 | `GET` | `/api/finder/*` | Hardware-fit assessments for discovered models |
-| `GET` | `/api/benchmarks/suites` | Fixed suites and the eight tasks |
-| `POST` | `/api/benchmarks/runs` | Start a run (`mode`: `full` or `custom`, plus `model_ids` / `suite_ids`) |
+| `GET` | `/api/benchmarks/suites` | Six fixed suites and fourteen tasks |
+| `POST` | `/api/benchmarks/runs` | Start a run (`mode`: `full` or `custom`, plus `model_ids`, `suite_ids` / `task_ids`) |
 | `GET` | `/api/benchmarks/runs` | Recent runs (`limit`) |
 | `GET` | `/api/benchmarks/runs/{run_id}` | Run details with task results and report |
 | `GET` | `/api/benchmarks/runs/{run_id}/stream` | Live progress as Server-Sent Events |
@@ -147,7 +147,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 - [Code Reference](docs/CODE_REFERENCE.md): backend and frontend module maps, public classes, endpoints, settings, SQLite tables, and step-by-step developer guides.
 - [Usage Guide](docs/USAGE_GUIDE.md): provider setup, local login, launching the app, the Hardware-Fit Model Finder, benchmark runs and reconnection, the advisor, tool traces, and CSV exports.
 - [Architecture](docs/ARCHITECTURE.md): components, memory lifecycle, telemetry, sessions, run recovery, and the finder.
-- [Benchmarks](docs/BENCHMARKS.md): the five suites, eleven tasks, and deterministic 0 to 100 scoring.
+- [Benchmarks](docs/BENCHMARKS.md): the six suites, fourteen tasks, and deterministic 0 to 100 scoring.
 - [Contributing](CONTRIBUTING.md): setup, coding standards, pull request workflow, and gates.
 - [Security](SECURITY.md): credential handling and private vulnerability reporting.
 - [Code of Conduct](CODE_OF_CONDUCT.md): community standards based on Contributor Covenant 2.1.

@@ -85,7 +85,7 @@ SQLite tables created by `init_db()`:
 
 | Table | Columns |
 | --- | --- |
-| `benchmark_runs` | `id TEXT PRIMARY KEY`, `created_at TEXT NOT NULL`, `finished_at TEXT`, `status TEXT NOT NULL`, `mode TEXT NOT NULL`, `selected_models_json TEXT NOT NULL`, `selected_suites_json TEXT NOT NULL`, `summary_json TEXT`, `error TEXT` |
+| `benchmark_runs` | `id TEXT PRIMARY KEY`, `created_at TEXT NOT NULL`, `finished_at TEXT`, `status TEXT NOT NULL`, `mode TEXT NOT NULL`, `selected_models_json TEXT NOT NULL`, `selected_suites_json TEXT NOT NULL`, `selected_tasks_json TEXT NOT NULL DEFAULT '[]'`, `summary_json TEXT`, `error TEXT` |
 | `task_results` | `id INTEGER PRIMARY KEY AUTOINCREMENT`, `run_id TEXT NOT NULL`, `model_id TEXT NOT NULL`, `provider TEXT NOT NULL`, `model_key TEXT NOT NULL`, `suite_id TEXT NOT NULL`, `task_id TEXT NOT NULL`, `task_title TEXT`, `category TEXT`, `status TEXT NOT NULL`, `score REAL`, `max_score REAL`, `passed INTEGER NOT NULL DEFAULT 0`, `load_time_ms REAL`, `ttft_ms REAL`, `duration_ms REAL`, `prompt_tokens INTEGER`, `completion_tokens INTEGER`, `total_tokens INTEGER`, `tokens_per_sec REAL`, `peak_ram_mb REAL`, `peak_vram_mb REAL`, `avg_cpu_percent REAL`, `avg_gpu_util_percent REAL`, `raw_output TEXT`, `tool_trace_json TEXT`, `score_breakdown_json TEXT`, `error TEXT`, `created_at TEXT NOT NULL` |
 | `telemetry_samples` | `id INTEGER PRIMARY KEY AUTOINCREMENT`, `run_id TEXT NOT NULL`, `model_id TEXT NOT NULL`, `task_id TEXT`, `timestamp TEXT NOT NULL`, `cpu_percent REAL`, `ram_used_mb REAL`, `vram_used_mb REAL`, `gpu_util_percent REAL`, `gpu_temp_c REAL` |
 | `run_events` | `id INTEGER PRIMARY KEY AUTOINCREMENT`, `run_id TEXT NOT NULL`, `event TEXT NOT NULL`, `timestamp TEXT NOT NULL`, `data_json TEXT NOT NULL` |
@@ -98,7 +98,7 @@ Indexes: `idx_task_results_run_id`, `idx_telemetry_run_id`, `idx_run_events_run_
 | --- | --- |
 | `__init__(db_path)` | Stores the SQLite path; parent directories are created on connect. |
 | `_connect()` | Async context manager yielding an `aiosqlite.Connection` with `Row` factory. |
-| `init_db()` | Creates tables and indexes if absent. |
+| `init_db()` | Creates tables and indexes if absent and adds `selected_tasks_json` to older `benchmark_runs` tables. |
 | `create_run(...)` | Inserts a run row and returns `run_id`. |
 | `update_run(run_id, **fields)` | Updates whitelisted columns; returns whether a row changed. |
 | `insert_task_result(result)` | Inserts one row; raises if any `TASK_RESULT_COLUMNS` field is missing. |
@@ -132,8 +132,8 @@ Shared Pydantic v2 models. `ProviderType` is `Literal["ollama", "lmstudio"]`.
 | `BenchmarkTaskInfo` | `id`, `title`, `category`, `uses_tools`, `tool_env` |
 | `BenchmarkSuiteInfo` | `id`, `title`, `description`, `task_count`, `tasks` |
 | `BenchmarkSuiteListResponse` | `suites`, `total_tasks` |
-| `BenchmarkRunCreate` | `mode` (`"full"` or `"custom"`), `model_ids`, `suite_ids` |
-| `BenchmarkRunSummary` | `id`, `created_at`, `finished_at`, `status`, `mode`, `selected_models`, `selected_suites`, `summary`, `error`; classmethod `from_row()` decodes JSON columns |
+| `BenchmarkRunCreate` | `mode` (`"full"` or `"custom"`), `model_ids`, `suite_ids`, optional `task_ids` |
+| `BenchmarkRunSummary` | `id`, `created_at`, `finished_at`, `status`, `mode`, `selected_models`, `selected_suites`, `selected_tasks`, `summary`, `error`; classmethod `from_row()` decodes JSON columns, including `selected_tasks_json` |
 | `LeaderboardResponse` | `generated_at`, `model_count`, `task_count`, `winners`, `profiles` |
 | `BenchmarkRunDetail` | Extends `BenchmarkRunSummary` with `task_results` and `report` |
 | `BenchmarkCancelResponse` | `run_id`, `cancelled`, `message` |
@@ -266,24 +266,25 @@ Deterministic in-memory MCP sandboxes. `ToolSpec` is a frozen dataclass with `na
 | `ToolEnvironment` | Base class with `register(spec, handler)`, `tools`, `tool_names`, `has_tool(name)`, and `async execute(name, arguments=None)`. Unknown tools and bad arguments return `{"ok": False, "error": ...}` instead of raising. |
 | `SiteAnalyticsMcpEnv` | Environment name `site_analytics`. SEO tools: `seo_get_page_audit`, `seo_get_keyword_rankings`, `seo_check_core_web_vitals`, `seo_get_internal_links`, `seo_update_meta_tags`. GA tools: `ga_get_traffic_overview`, `ga_get_landing_pages`, `ga_get_conversion_funnel`, `ga_compare_periods`. Class data: `PAGES`, `KEYWORDS`, `INTERNAL_LINKS`, `TRAFFIC`, `LANDING_PAGES`, `FUNNELS`. `page_state(url)` returns a deep copy for verification. |
 | `MultiToolEnv` | Environment name `multi_tool`. Ten tools: `crm_lookup_customer`, `billing_check_invoice`, `ga_query_funnel`, `seo_audit_page`, `cms_publish_post`, `email_send_campaign`, `calendar_schedule_review`, `slack_post_alert`, `db_run_readonly_query`, `webhook_dispatch`. Exposes `VALID_TABLES`, `TABLE_COLUMNS`, and mutable `state`. The read-only SQL tool returns a `schema_hint` so models can recover from an invalid table. |
-| `build_environment(name)` | Factory for `"site_analytics"` and `"multi_tool"`. |
+| `BlenderMcpEnv` | Environment name `blender_mcp`. Zero-install in-memory Blender scene seeded from `INITIAL_STATE` (`ProductStage`, `CYCLES`, 1920x1080, frames 1-120); `scene_state()` returns a detached copy. Six tools: `blender_get_scene_info`, `blender_create_object`, `blender_set_material`, `blender_set_camera_and_light`, `blender_animate_keyframe`, `blender_render_preview`. No external Blender install. |
+| `build_environment(name)` | Factory for `"site_analytics"`, `"multi_tool"`, and `"blender_mcp"`. |
 
 ### `backend/app/benchmarks/suites.py`
 
 Fixed suites and prompts shared by every evaluated model.
 
-Tool tuples: `SEO_MCP_TOOLS`, `GA_MCP_TOOLS`, `MULTI_TOOLS`. Fixture: `BUGGY_RATE_LIMITER` (a defective `SlidingWindowRateLimiter`).
+Tool tuples: `SEO_MCP_TOOLS`, `GA_MCP_TOOLS`, `MULTI_TOOLS`, `BLENDER_MCP_TOOLS`. Fixture: `BUGGY_RATE_LIMITER` (a defective `SlidingWindowRateLimiter`).
 
 Dataclasses:
 
 | Class | Fields |
 | --- | --- |
-| `BenchmarkTask` | `id`, `title`, `category`, `suite_id`, `prompt`, `tool_env`, `tools`, `required_tools`, `max_turns`, `fixture`; property `uses_tools`. |
+| `BenchmarkTask` | `id`, `title`, `category`, `suite_id`, `prompt`, `tool_env`, `tools`, `required_tools`, `max_turns`, `fixture`, `system1_payload`; property `uses_tools`. |
 | `BenchmarkSuite` | `id`, `title`, `description`, `tasks`. |
 
-Prompt constants: `SEO_AUDIT_PROMPT`, `GA_MONITORING_PROMPT`, `SEO_ARTICLE_PROMPT`, `CODING_BUGFIX_PROMPT`, `CODING_UI_PROMPT`, `ARCHITECTURE_PROMPT`, `IDEATION_PROMPT`, `MULTI_TOOL_PROMPT`.
+Prompt constants: `SEO_AUDIT_PROMPT`, `GA_MONITORING_PROMPT`, `SEO_ARTICLE_PROMPT`, `CODING_BUGFIX_PROMPT`, `CODING_UI_PROMPT`, `ARCHITECTURE_PROMPT`, `IDEATION_PROMPT`, `MULTI_TOOL_PROMPT`, `THREEJS_GSAP_CARD_PROMPT`, `THREEJS_GSAP_STAGE_PROMPT`, `BLENDER_MCP_SCENE_PROMPT`.
 
-`SUITES` contains four suites and eight tasks:
+`SUITES` contains six suites and fourteen tasks:
 
 | Suite id | Task ids |
 | --- | --- |
@@ -291,8 +292,12 @@ Prompt constants: `SEO_AUDIT_PROMPT`, `GA_MONITORING_PROMPT`, `SEO_ARTICLE_PROMP
 | `coding_engineering` | `coding_bug_fix`, `coding_ui_component`, `coding_architecture_plan` |
 | `ideation` | `ideation_growth` |
 | `multi_tool_orchestration` | `multi_tool_chain` |
+| `system1_decisions` | `s1_noul_policy_triage`, `s1_choice_intent_routing`, `s1_score_severity_grading` |
+| `scene_3d_blender` | `threejs_gsap_card`, `threejs_gsap_stage`, `blender_mcp_scene` |
 
-Functions: `all_tasks()`, `get_suite(suite_id)`, `get_task(task_id)`, `select_tasks(suite_ids)`, `suite_summaries()`.
+The `scene_3d_blender` tasks use categories `scene_3d_web` (the two Three.js + GSAP code tasks) and `blender_mcp` (the tool-driven scene).
+
+Functions: `all_tasks()`, `get_suite(suite_id)`, `get_task(task_id)`, `select_tasks(suite_ids, task_ids=None)` (non-empty `task_ids` take precedence over `suite_ids`), `suite_summaries()`.
 
 ### `backend/app/benchmarks/evaluator.py`
 
@@ -313,6 +318,9 @@ Deterministic scoring. `PASS_THRESHOLD = 60.0`. `Evaluation` is a `NamedTuple` o
 | `_evaluate_architecture_plan` | Checks six named sections, SQL, JSON, numeric policy, the sequential guarantee, and length. |
 | `_evaluate_ideation` | Checks numbered experiments, labeled fields, distinct names, numbers, and word count. |
 | `_evaluate_multi_tool` | Checks required tools, parameters, SQL error recovery, scheduled/posted actions, figures, and grounding. |
+| `_evaluate_threejs_gsap_card` | Extracts a web code block and checks Three.js scene/camera/renderer/mesh/light, GSAP tween/timeline with duration/ease/transform, and render-loop, resize, and cleanup hooks. |
+| `_evaluate_threejs_gsap_stage` | Checks code depth, distinct primitives, group/lighting/controls, raycast picking and feedback, GSAP timeline camera and mesh transitions, and cleanup hooks. |
+| `_evaluate_blender_mcp` | Checks all six Blender tool calls, live `BlenderMcpEnv.scene_state()` mutations (objects, bound material, camera target, keyframes, render), summary terms, and numeric grounding. |
 | `_evaluate_generic` | Word-count fallback for newly added tasks without a dedicated scorer. |
 
 ### `backend/app/benchmarks/runner.py`
@@ -325,14 +333,14 @@ Strictly sequential execution and live SSE progress. `TERMINAL_EVENTS = {"run_co
 | --- | --- |
 | `__init__(*, database=None, inference=None, lifecycle=None, discover=None)` | Dependency injection points for tests; defaults are the module singletons. |
 | `active_run_id` | Property returning the current run id. |
-| `start_run(mode="full", model_ids=None, suite_ids=None)` | Validates mode and suites, selects models, creates a run row, and launches `_execute` in the background. |
+| `start_run(mode="full", model_ids=None, suite_ids=None, task_ids=None)` | Validates mode, suites, and task ids, selects models, stores `selected_tasks_json`, creates a run row, and launches `_execute` in the background. |
 | `cancel_run(run_id)` | Cooperative cancellation flag; returns whether the run was active. |
 | `subscribe(run_id)` | Async iterator that replays buffered events then yields live events until a terminal event. |
 | `event_stream(run_id)` | Serializes `subscribe()` output as SSE strings. |
 | `get_run`, `list_runs`, `get_task_results` | Read-through helpers to `Database`. |
 | `get_active_run_state()` | Returns `active`, the hydrated run detail, and replayable events for a reconnecting tab. |
 
-Internal flow: `_execute()` loops models sequentially, emits `model_loading` / `model_loaded` / `model_error` / `model_unloading` / `model_unloaded`, runs each task via `_run_task()`, and always unloads and verifies memory. `_run_task()` samples hardware, invokes `_run_tool_task()` for tool tasks or `InferenceClient.stream()` otherwise, evaluates the output, inserts the task row, and emits `task_started` / `task_completed`. `_run_tool_task()` executes up to `task.max_turns` turns against the environment built from `_environment_factories` (`site_analytics`, `multi_tool`) and records `{turn, tool, arguments, result}` in the trace. Module object: `benchmark_runner`.
+Internal flow: `_execute()` loops models sequentially, emits `model_loading` / `model_loaded` / `model_error` / `model_unloading` / `model_unloaded`, runs each task via `_run_task()`, and always unloads and verifies memory. `_run_task()` samples hardware, invokes `_run_tool_task()` for tool tasks or `InferenceClient.stream()` otherwise, evaluates the output, inserts the task row, and emits `task_started` / `task_completed`. `_run_tool_task()` executes up to `task.max_turns` turns against the environment built from `_environment_factories` (`site_analytics`, `multi_tool`, `blender_mcp`) and records `{turn, tool, arguments, result}` in the trace. Module object: `benchmark_runner`.
 
 ### `backend/app/benchmarks/advisor.py`
 
@@ -340,7 +348,7 @@ Builds the "When to Use Each Model" report.
 
 | Symbol | Purpose |
 | --- | --- |
-| `CATEGORY_GROUPS` | Maps winner keys to task categories: `best_seo_analytics_mcp`, `best_coding_bugfix`, `best_ui_planning`, `best_ideation`, `best_multi_tool`. |
+| `CATEGORY_GROUPS` | Maps winner keys to task categories: `best_seo_analytics_mcp`, `best_coding_bugfix`, `best_ui_planning`, `best_ideation`, `best_multi_tool`, `best_3d_blender` (`scene_3d_web` + `blender_mcp`), `best_system1_decisions`. |
 | `CATEGORY_LABELS` | Human-readable names for task and winner categories. |
 | `load_latest_results(database, limit_runs=50)` | Newest result per `(model_id, task_id)` across recent runs. |
 | `build_report(task_results, models=None)` | Produces `generated_at`, `model_count`, `task_count`, `winners`, and `profiles`. Winners also include `best_overall`, `fastest_model`, and `lightest_footprint`; each profile includes `when_to_use`, strengths, weaknesses, pass rate, speed, and memory figures. |
@@ -348,7 +356,7 @@ Builds the "When to Use Each Model" report.
 
 ### `backend/app/benchmarks/exporter.py`
 
-UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `WINNER_TAGS` lists the winner keys emitted as tags.
+UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `WINNER_TAGS` lists the winner keys emitted as tags, including `best_3d_blender`.
 
 | Function | Purpose |
 | --- | --- |
@@ -439,7 +447,7 @@ Exported calls:
 
 ### `frontend/src/lib/constants.ts`
 
-`CATEGORY_KEYS` (eight keys), `CATEGORY_LABELS`, `categoryLabel(key)`, `WinnerCardDefinition`, `WINNER_CARDS` (the eight winner cards), `LIFECYCLE_PHASES` (`Unloading previous`, `Loading model`, `Running tasks`, `Releasing memory`), and `TERMINAL_EVENTS`.
+`CATEGORY_KEYS` (ten keys, including `scene_3d_web` and `blender_mcp`), `CATEGORY_LABELS`, `categoryLabel(key)`, `WinnerCardDefinition`, `WINNER_CARDS` (ten winner cards, including `best_3d_blender`), `LIFECYCLE_PHASES` (`Unloading previous`, `Loading model`, `Running tasks`, `Releasing memory`), and `TERMINAL_EVENTS`.
 
 ### `frontend/src/lib/format.ts`
 
@@ -451,7 +459,7 @@ Display helpers: `num`, `compact`, `integer`, `mbToGb`, `bytesToGb`, `percent`, 
 | --- | --- |
 | `Dashboard.tsx` | Shell, auth discovery, backend health polling (5 s), active-run reconnection, sign-out, and the five-tab navigation (`models`, `live`, `finder`, `comparison`, `history`). |
 | `HardwareStrip.tsx` | Live hardware and residency strip; polls `/api/hardware/current` and `/api/lifecycle/status` every 2 s, with an "Unload All Models" action. |
-| `ModelsTab.tsx` | Model search/filter, load and unload buttons, model selection (`Select All`, `Untested Only`, `Clear`), suite selection, and the Full/Custom run buttons calling `startBenchmarkRun()`. |
+| `ModelsTab.tsx` | Model search/filter, load and unload buttons, model selection (`Select All Models`, `Untested Only`, `Clear`), per-suite and per-task test selection with `Select All Tests` / `Clear Tests` and indeterminate suite checkboxes, and the Full/Custom run buttons calling `startBenchmarkRun()` with `suite_ids` and `task_ids`. |
 | `LiveMonitorTab.tsx` | SSE progress view: lifecycle phases, progress meter, live event feed, streaming task cards, run picker, and cooperative "Cancel Run". `hydrateFromEvents()` restores state after a tab reopen. |
 | `ModelFinderTab.tsx` | Hardware budget, installed-fit ranking, GGUF search with use-case filters, `lms get` install jobs polled every 2 s, copyable install command, and "Benchmark Top Fits". |
 | `ComparisonTab.tsx` | Global vs historical run scope, winner cards, "When to Use Each Model" advisor cards, category score matrix, and the Export CSV link. |
@@ -467,7 +475,7 @@ Display helpers: `num`, `compact`, `integer`, `mbToGb`, `bytesToGb`, `percent`, 
 ### Add a new fixed benchmark suite or task
 
 1. Open `backend/app/benchmarks/suites.py`. Write a prompt constant (English) or reuse an existing one, then create a `BenchmarkTask` with a unique `id`, `title`, `category`, the matching `suite_id`, the prompt, and optionally `tool_env`, `tools`, `required_tools`, `max_turns`, and `fixture`.
-2. Add the task to a `BenchmarkSuite.tasks` tuple (or create a new `BenchmarkSuite` and append it to `SUITES`). Keep the suite and task IDs stable: they are stored in `benchmark_runs.selected_suites_json` and `task_results.task_id`.
+2. Add the task to a `BenchmarkSuite.tasks` tuple (or create a new `BenchmarkSuite` and append it to `SUITES`). Keep the suite and task IDs stable: they are stored in `benchmark_runs.selected_suites_json`, `benchmark_runs.selected_tasks_json`, and `task_results.task_id`.
 3. Add a scorer in `backend/app/benchmarks/evaluator.py` named `_evaluate_<short_name>` and register it in the `handlers` dictionary inside `evaluate()` using the exact task `id`. Return `(score, max_score, breakdown)`; `evaluate()` clamps and applies `PASS_THRESHOLD`. If you skip this step, `_evaluate_generic` scores by word count.
 4. If the task uses tools, set `tool_env` to an environment name that exists in `build_environment()` (see the next guide) and list only tool names that environment registers.
 5. Update labels and aggregations:

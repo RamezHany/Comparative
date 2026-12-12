@@ -267,7 +267,7 @@ async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSumma
     """Start a sequential benchmark run in the background."""
     try:
         created = await benchmark_runner.start_run(
-            request.mode, request.model_ids, request.suite_ids
+            request.mode, request.model_ids, request.suite_ids, request.task_ids
         )
     except RunConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

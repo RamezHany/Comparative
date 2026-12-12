@@ -225,10 +225,13 @@ export default function LiveMonitorTab({
       const runDetail = detail ?? initialRun;
       const availableSuites = suiteResponse?.suites ?? suites;
       const selectedSuites = runDetail?.selected_suites ?? [];
+      const selectedTasks = runDetail?.selected_tasks ?? [];
       const relevant = selectedSuites.length
         ? availableSuites.filter((suite) => selectedSuites.includes(suite.id))
         : availableSuites;
-      const perModel = relevant.reduce((total, suite) => total + suite.task_count, 0);
+      const perModel = selectedTasks.length
+        ? selectedTasks.length
+        : relevant.reduce((total, suite) => total + suite.task_count, 0);
       setTotalTasks((runDetail?.selected_models.length ?? 0) * perModel);
 
       // Tasks that finished before the tab reopened are part of the run detail,

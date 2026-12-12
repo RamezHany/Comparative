@@ -19,6 +19,7 @@ RUN_COLUMNS = (
     "mode",
     "selected_models_json",
     "selected_suites_json",
+    "selected_tasks_json",
     "summary_json",
     "error",
 )
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     mode TEXT NOT NULL,
     selected_models_json TEXT NOT NULL,
     selected_suites_json TEXT NOT NULL,
+    selected_tasks_json TEXT NOT NULL DEFAULT '[]',
     summary_json TEXT,
     error TEXT
 )
@@ -170,6 +172,13 @@ class Database:
             await connection.execute(_CREATE_TASK_RESULTS)
             await connection.execute(_CREATE_TELEMETRY)
             await connection.execute(_CREATE_RUN_EVENTS)
+            columns = await connection.execute("PRAGMA table_info(benchmark_runs)")
+            existing = {str(row[1]) for row in await columns.fetchall()}
+            if "selected_tasks_json" not in existing:
+                await connection.execute(
+                    "ALTER TABLE benchmark_runs "
+                    "ADD COLUMN selected_tasks_json TEXT NOT NULL DEFAULT '[]'"
+                )
             for statement in _CREATE_INDEXES:
                 await connection.execute(statement)
             await connection.commit()
@@ -183,6 +192,7 @@ class Database:
         mode: str,
         selected_models_json: str,
         selected_suites_json: str,
+        selected_tasks_json: str = "[]",
         summary_json: str | None = None,
         error: str | None = None,
     ) -> str:
@@ -195,6 +205,7 @@ class Database:
             mode,
             selected_models_json,
             selected_suites_json,
+            selected_tasks_json,
             summary_json,
             error,
         )

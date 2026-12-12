@@ -43,7 +43,7 @@
         <div class="hero-copy">
           <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> Open source · Local only · GitHub Pages demo</div>
           <h1 id="hero-title">Know which local model<br><span class="accent-text">actually fits your machine.</span></h1>
-          <p class="hero-lede">Benchmark language and System 1 decision models from Ollama and LM Studio on your own hardware. One model at a time, the same eleven deterministic tasks every time, and results you can inspect down to a single score criterion.</p>
+          <p class="hero-lede">Benchmark language and System 1 decision models from Ollama and LM Studio on your own hardware. One model at a time, the same fourteen deterministic tasks every time, and results you can inspect down to a single score criterion.</p>
 
           <div class="status-pills" aria-label="Project facts">
             <span class="pill"><span class="pill-dot green"></span>MIT License</span>
@@ -106,7 +106,7 @@
         <div class="section-head">
           <div>
             <p class="section-kicker">01 / Benchmark suite explorer</p>
-            <h2 id="suites-title">Five fixed suites. Eleven tasks. One shared ruler.</h2>
+            <h2 id="suites-title">Six fixed suites. Fourteen tasks. One shared ruler.</h2>
           </div>
           <p class="section-intro">Every model receives identical prompts, fixtures, tool definitions, and turn limits. Tool tasks run against in-memory MCP sandboxes — no live website or analytics account is contacted. Each task returns a bounded 0–100 score with a detailed breakdown.</p>
         </div>
@@ -126,6 +126,9 @@
           </button>
           <button class="tab tab-experimental" type="button" role="tab" id="tab-system1" aria-controls="panel-system1" aria-selected="false" tabindex="-1">
             <span class="tab-index">05</span><span class="tab-label">System 1 Decision Models</span><span class="tab-count">3 tasks</span>
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-3d" aria-controls="panel-3d" aria-selected="false" tabindex="-1">
+            <span class="tab-index">06</span><span class="tab-label">3D &amp; Blender MCP</span><span class="tab-count">3 tasks</span>
           </button>
         </div>
 
@@ -275,6 +278,42 @@
               <p class="task-desc">Grade a 100% mobile checkout HTTP 500 outage (conversion 3.4% → 0.0%) on ordinal 0–3 scales for <code>outage_severity</code> and <code>revenue_impact</code>.</p>
               <p class="tool-label">Deterministic scoring</p>
               <ul class="criteria"><li><b>75</b> numeric proximity to target severity levels</li><li><b>25</b> valid <code>score</code> schema &amp; bounded level values</li></ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- Suite 6 -->
+        <div class="tab-panel" role="tabpanel" id="panel-3d" aria-labelledby="tab-3d" tabindex="0" hidden>
+          <div class="panel-head">
+            <div>
+              <h3>3D Graphics (Three.js + GSAP) &amp; Blender MCP</h3>
+              <p>Small and medium web 3D scene implementations, plus a tool-driven Blender scene that runs in a built-in sandbox. No external Blender setup is needed.</p>
+            </div>
+            <div class="panel-meta"><span class="meta-chip">3 tasks</span><span class="meta-chip meta-chip-accent">zero-install sandbox</span><span class="meta-chip">env: blender_mcp</span></div>
+          </div>
+          <div class="task-grid">
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">threejs_gsap_card</code><span class="task-turns">small · 1 turn</span></div>
+              <h4>Three.js + GSAP showcase card</h4>
+              <p class="task-desc">Return one self-contained block with a Three.js scene, camera, renderer, a lit hero mesh, a GSAP tween using explicit duration and easing, a render loop, resize handling, and full cleanup. No external asset files.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>15</b> valid web code block</li><li><b>up to 35</b> scene, camera, renderer, mesh, and light</li><li><b>up to 30</b> GSAP tween/timeline, duration, easing, transform</li><li><b>up to 20</b> render loop, resize, and cleanup</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">threejs_gsap_stage</code><span class="task-turns">medium · 1 turn</span></div>
+              <h4>Interactive Three.js + GSAP product stage</h4>
+              <p class="task-desc">Build a grouped multi-primitive stage with camera controls, raycast picking that highlights the selected mesh, a sequenced GSAP timeline moving the camera and the objects, a render loop, and complete teardown.</p>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>15</b> code depth, at least 25 non-empty lines</li><li><b>30</b> group, distinct primitives, lighting, controls</li><li><b>20</b> raycast picking with pointer event and feedback</li><li><b>20</b> GSAP timeline with camera and mesh transitions</li><li><b>15</b> dispose, cancel animation frame, teardown</li></ul>
+            </article>
+            <article class="task-card">
+              <div class="task-top"><code class="task-id">blender_mcp_scene</code><span class="task-turns">medium · ≤ 5 turns</span></div>
+              <h4>Blender MCP product scene and preview render</h4>
+              <p class="task-desc">Inspect the scene, create a backdrop and hero mesh, bind a material, aim the camera and key light, record a keyframe, and render a preview. The built-in <code>blender_mcp</code> sandbox runs automatically in memory — no external Blender installation, add-on, or download required.</p>
+              <p class="tool-label">Required tools</p>
+              <div class="tool-tags"><span>blender_get_scene_info</span><span>blender_create_object</span><span>blender_set_material</span><span>blender_set_camera_and_light</span><span>blender_animate_keyframe</span><span>blender_render_preview</span></div>
+              <p class="tool-label">Deterministic scoring</p>
+              <ul class="criteria"><li><b>30</b> six required tool calls, 5 each</li><li><b>45</b> live scene mutation: objects, material, camera, keyframes, render</li><li><b>25</b> grounded summary terms and numeric grounding</li></ul>
             </article>
           </div>
         </div>

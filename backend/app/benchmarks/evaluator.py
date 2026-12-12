@@ -13,8 +13,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from app.benchmarks.mcp_tools import SiteAnalyticsMcpEnv, ToolEnvironment
-from app.benchmarks.suites import BenchmarkTask
+from app.benchmarks.mcp_tools import BlenderMcpEnv, SiteAnalyticsMcpEnv, ToolEnvironment
+from app.benchmarks.suites import BLENDER_MCP_TOOLS, BenchmarkTask
 
 PASS_THRESHOLD = 60.0
 
@@ -50,6 +50,9 @@ def evaluate(
         "coding_architecture_plan": _evaluate_architecture_plan,
         "ideation_growth": _evaluate_ideation,
         "multi_tool_chain": _evaluate_multi_tool,
+        "threejs_gsap_card": _evaluate_threejs_gsap_card,
+        "threejs_gsap_stage": _evaluate_threejs_gsap_stage,
+        "blender_mcp_scene": _evaluate_blender_mcp,
         "s1_noul_policy_triage": _evaluate_system1_decisions,
         "s1_choice_intent_routing": _evaluate_system1_decisions,
         "s1_score_severity_grading": _evaluate_system1_decisions,
@@ -69,6 +72,25 @@ def extract_code_blocks(text: str, language: str | None = None) -> list[str]:
     if language is not None:
         blocks = [(tag, body) for tag, body in blocks if tag == language.lower()]
     return [body for _tag, body in blocks]
+
+
+_WEB_CODE_LANGUAGES = ("tsx", "ts", "jsx", "js", "html")
+
+
+def _web_code_block(output: str) -> str:
+    """Return the first web code block in a canonical set of languages."""
+    for language in _WEB_CODE_LANGUAGES:
+        blocks = extract_code_blocks(output, language)
+        if blocks:
+            return blocks[0]
+    return ""
+
+
+def _scored(
+    points: float, breakdown: dict[str, Any]
+) -> tuple[float, float, dict[str, Any]]:
+    """Clamp a rubric total to the bounded 0-100 range."""
+    return round(max(0.0, min(points, 100.0)), 2), 100.0, breakdown
 
 
 def _calls(trace: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
@@ -782,6 +804,195 @@ def _evaluate_multi_tool(
         "grounding_ratio": round(_grounding_ratio(output, trace, environment), 3),
     }
     return score, 100.0, breakdown
+
+
+def _evaluate_threejs_gsap_card(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    """Score the small Three.js + GSAP card against a 100-point rubric."""
+    code = _web_code_block(output)
+    breakdown: dict[str, Any] = {"web_code_block": bool(code)}
+    if not code:
+        return _scored(0.0, {**breakdown, "reason": "no web code block"})
+    lowered = code.lower()
+    threejs_hits = {
+        "scene": bool(re.search(r"\bnew\s+(?:THREE\.)?Scene\s*\(", code)),
+        "camera": bool(re.search(r"\bnew\s+(?:THREE\.)?PerspectiveCamera\s*\(", code)),
+        "renderer": "webglrenderer" in lowered,
+        "mesh": bool(re.search(r"\bnew\s+(?:THREE\.)?Mesh\s*\(", code))
+        and "geometry" in lowered
+        and "material" in lowered,
+        "light": bool(re.search(r"\w+Light\s*\(", code)),
+    }
+    gsap_hits = {
+        "tween": bool(re.search(r"\bgsap\.to\s*\(", code)),
+        "timeline": bool(re.search(r"\bgsap\.timeline\s*\(", code)),
+        "duration": "duration" in lowered,
+        "ease": "ease" in lowered,
+        "transform": any(
+            token in lowered for token in ("rotation", "position", "scale")
+        ),
+        "gsap_reference": "gsap" in lowered,
+    }
+    lifecycle_hits = {
+        "animation_loop": "requestanimationframe" in lowered,
+        "resize": "resize" in lowered or "innerwidth" in lowered,
+        "dispose": "dispose(" in lowered,
+        "cleanup": "removeeventlistener" in lowered
+        or "cancelanimationframe" in lowered,
+    }
+    score = (
+        15
+        + 7 * sum(threejs_hits.values())
+        + 5 * sum(gsap_hits.values())
+        + 5 * sum(lifecycle_hits.values())
+    )
+    breakdown.update(
+        {
+            "threejs_hits": threejs_hits,
+            "gsap_hits": gsap_hits,
+            "lifecycle_hits": lifecycle_hits,
+        }
+    )
+    return _scored(score, breakdown)
+
+
+def _evaluate_threejs_gsap_stage(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    """Score the medium interactive Three.js + GSAP stage against a 100-point rubric."""
+    code = _web_code_block(output)
+    breakdown: dict[str, Any] = {"web_code_block": bool(code)}
+    if not code:
+        return _scored(0.0, {**breakdown, "reason": "no web code block"})
+    lowered = code.lower()
+    non_empty_lines = [line for line in code.splitlines() if line.strip()]
+    depth_ok = len(non_empty_lines) >= 25
+    depth_points = 5 + (10 if depth_ok else 0)
+
+    primitives = {
+        name
+        for name in (
+            "boxgeometry",
+            "spheregeometry",
+            "cylindergeometry",
+            "torusgeometry",
+            "planegeometry",
+            "conegeometry",
+        )
+        if name in lowered
+    }
+    object_hits = {
+        "group": bool(re.search(r"\bnew\s+(?:THREE\.)?Group\s*\(", code)),
+        "lighting": bool(re.search(r"\w+Light\s*\(", code)),
+        "controls": "orbitcontrols" in lowered or "camera rig" in lowered,
+    }
+    object_points = (
+        10 * int(object_hits["group"])
+        + min(10, len(primitives) * 4)
+        + 5 * int(object_hits["lighting"])
+        + 5 * int(object_hits["controls"])
+    )
+    picking_hits = {
+        "raycaster": "raycaster" in lowered,
+        "intersection": "intersectobjects" in lowered,
+        "pointer_event": any(
+            event in lowered
+            for event in ("pointermove", "pointerdown", "mousemove", "click")
+        ),
+        "picked_feedback": any(
+            token in lowered for token in ("emissive", "highlight", "selected", "hover")
+        ),
+    }
+    choreography_hits = {
+        "timeline": bool(re.search(r"\bgsap\.timeline\s*\(", code)),
+        "camera_transition": bool(
+            re.search(r"\b(?:gsap|timeline|tl)\.to\(\s*camera", lowered)
+        ),
+        "mesh_transition": bool(
+            re.search(r"\b(?:gsap|timeline|tl)\.to\(\s*(?:group|mesh|object|product)", lowered)
+        ),
+    }
+    cleanup_hits = {
+        "dispose": "dispose(" in lowered,
+        "cancel_animation": "cancelanimationframe" in lowered,
+        "teardown": "kill(" in lowered or "removeeventlistener" in lowered,
+    }
+    score = (
+        depth_points
+        + object_points
+        + 5 * sum(picking_hits.values())
+        + 10 * int(choreography_hits["timeline"])
+        + 5 * int(choreography_hits["camera_transition"])
+        + 5 * int(choreography_hits["mesh_transition"])
+        + 5 * sum(cleanup_hits.values())
+    )
+    breakdown.update(
+        {
+            "non_empty_lines": len(non_empty_lines),
+            "distinct_primitives": sorted(primitives),
+            "object_hits": object_hits,
+            "picking_hits": picking_hits,
+            "choreography_hits": choreography_hits,
+            "cleanup_hits": cleanup_hits,
+        }
+    )
+    return _scored(score, breakdown)
+
+
+def _evaluate_blender_mcp(
+    _task: BenchmarkTask,
+    output: str,
+    trace: list[dict[str, Any]],
+    environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    """Score Blender tool coverage, live scene mutation, and grounded summary."""
+    called = {name: bool(_calls(trace, name)) for name in BLENDER_MCP_TOOLS}
+    tool_points = 5 * sum(called.values())
+
+    state = environment.scene_state() if isinstance(environment, BlenderMcpEnv) else {}
+    objects = state.get("objects", {}) if isinstance(state, dict) else {}
+    created = [name for name in objects if name != "Cube"]
+    material_bound = any(objects[name].get("material") for name in created)
+    camera_updated = state.get("camera_target") not in (None, "Cube")
+    keyframes_recorded = any(obj.get("keyframes") for obj in objects.values())
+    rendered = any(
+        isinstance(item, dict) and item.get("status") == "rendered"
+        for item in (state.get("renders") or [])
+    )
+    state_points = (
+        min(12, len(created) * 6)
+        + 10 * int(material_bound)
+        + 8 * int(camera_updated)
+        + 8 * int(keyframes_recorded)
+        + 7 * int(rendered)
+    )
+
+    summary_terms = ("render", "camera", "material", "keyframe")
+    term_hits = {term: term in output.lower() for term in summary_terms}
+    grounding = _grounding_ratio(output, trace, environment)
+    summary_points = 3 * sum(term_hits.values()) + 13 * grounding
+
+    breakdown = {
+        "required_tools": called,
+        "tool_points": tool_points,
+        "created_objects": sorted(created),
+        "material_bound": material_bound,
+        "camera_target_updated": camera_updated,
+        "keyframes_recorded": keyframes_recorded,
+        "render_recorded": rendered,
+        "state_points": state_points,
+        "summary_terms": term_hits,
+        "grounding_ratio": round(grounding, 3),
+        "summary_points": round(summary_points, 2),
+    }
+    return _scored(tool_points + state_points + summary_points, breakdown)
 
 
 def _parse_decision_answers(output: str) -> dict[str, Any] | None:
