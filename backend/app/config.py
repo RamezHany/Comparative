@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
+from typing import Any
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +23,59 @@ def detect_ollama_cli() -> str:
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
+MIN_AUTH_SECRET_LENGTH = 32
+
+# Secrets shipped in templates or previous defaults. They are public, so an
+# instance must never accept one when local login is enabled.
+PLACEHOLDER_AUTH_SECRETS = frozenset(
+    {
+        "dev-local-benchmark-secret-key-change-me",
+        "change-this-random-secret-key",
+        "change-me",
+        "change-me-local-llm",
+    }
+)
+
+_SECRET_HINT = (
+    "Generate BENCH_AUTH_SECRET with: "
+    'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+)
+
+
+def find_unknown_bench_keys() -> list[str]:
+    """List BENCH_ settings present in the environment or env file but unknown."""
+    allowed = {f"BENCH_{name.upper()}" for name in Settings.model_fields}
+    found = {key for key in os.environ if key.startswith("BENCH_")}
+    env_file = BACKEND_ROOT / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            entry = line.strip()
+            if not entry or entry.startswith("#") or "=" not in entry:
+                continue
+            key = entry.split("=", 1)[0].strip()
+            if key.startswith("BENCH_"):
+                found.add(key)
+    return sorted(found - allowed)
+
+
+def validate_auth_config(username: str, password: str, secret: str) -> None:
+    """Reject missing, placeholder or weak secrets when login is enabled."""
+    if not (username.strip() and password):
+        return
+    if not secret.strip():
+        raise ValueError(
+            f"BENCH_AUTH_SECRET is required when login is enabled. {_SECRET_HINT}"
+        )
+    if secret in PLACEHOLDER_AUTH_SECRETS:
+        raise ValueError(
+            "BENCH_AUTH_SECRET still uses a public placeholder value. " + _SECRET_HINT
+        )
+    if len(secret) < MIN_AUTH_SECRET_LENGTH:
+        raise ValueError(
+            f"BENCH_AUTH_SECRET must be at least {MIN_AUTH_SECRET_LENGTH} characters. "
+            + _SECRET_HINT
+        )
+
 
 class Settings(BaseSettings):
     """Runtime settings for endpoints, CLI paths, storage, CORS, and auth."""
@@ -28,7 +84,7 @@ class Settings(BaseSettings):
         env_prefix="BENCH_",
         env_file=BACKEND_ROOT / ".env",
         env_file_encoding="utf-8",
-        extra="ignore",
+        extra="forbid",
     )
 
     ollama_base_url: str = "http://localhost:11434"
@@ -40,9 +96,28 @@ class Settings(BaseSettings):
 
     auth_username: str = ""
     auth_password: str = ""
-    auth_secret: str = "dev-local-benchmark-secret-key-change-me"
+    auth_secret: str = ""
     auth_cookie_name: str = "bench_session"
     auth_token_ttl_sec: int = 604800
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_unknown_env_keys(cls, values: Any) -> Any:
+        """Turn a misspelled BENCH_ variable into a clear startup error."""
+        unknown = find_unknown_bench_keys()
+        if unknown:
+            raise ValueError(
+                "Unknown BENCH_ setting(s): "
+                + ", ".join(unknown)
+                + ". Check the variable names in your environment and backend/.env."
+            )
+        return values
+
+    @model_validator(mode="after")
+    def _validate_auth(self) -> Settings:
+        """Fail at startup on an enabled login with a weak or public secret."""
+        validate_auth_config(self.auth_username, self.auth_password, self.auth_secret)
+        return self
 
     @property
     def auth_enabled(self) -> bool:
