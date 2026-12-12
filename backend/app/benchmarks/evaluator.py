@@ -1,0 +1,791 @@
+"""Deterministic automated scoring for the fixed benchmark tasks."""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from app.benchmarks.mcp_tools import SiteAnalyticsMcpEnv, ToolEnvironment
+from app.benchmarks.suites import BenchmarkTask
+
+PASS_THRESHOLD = 60.0
+
+_CODE_BLOCK = re.compile(r"```([A-Za-z0-9_+./-]*)\s*\n(.*?)```", re.DOTALL)
+_NUMERIC = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+_NUMBERED_ITEM = re.compile(r"(?m)^\s*\d+[\.\)]\s+\S")
+
+
+class Evaluation(NamedTuple):
+    """Score on a 0-100 scale, its maximum, pass flag, and detailed breakdown."""
+
+    score: float
+    max_score: float
+    passed: bool
+    breakdown: dict[str, Any]
+
+
+def evaluate(
+    task: BenchmarkTask,
+    output: str,
+    tool_trace: list[dict[str, Any]] | None = None,
+    environment: ToolEnvironment | None = None,
+) -> Evaluation:
+    """Evaluate one task and always return a bounded 0-100 score."""
+    trace = tool_trace or []
+    handlers = {
+        "coding_bug_fix": _evaluate_bug_fix,
+        "seo_mcp_audit": _evaluate_seo_audit,
+        "ga_mcp_monitoring": _evaluate_ga_monitoring,
+        "seo_article_writing": _evaluate_seo_article,
+        "coding_ui_component": _evaluate_ui_component,
+        "coding_architecture_plan": _evaluate_architecture_plan,
+        "ideation_growth": _evaluate_ideation,
+        "multi_tool_chain": _evaluate_multi_tool,
+    }
+    handler = handlers.get(task.id, _evaluate_generic)
+    score, max_score, breakdown = handler(task, output or "", trace, environment)
+    score = round(max(0.0, min(float(score), float(max_score))), 2)
+    return Evaluation(score, float(max_score), score >= PASS_THRESHOLD, breakdown)
+
+
+def extract_code_blocks(text: str, language: str | None = None) -> list[str]:
+    """Return fenced code blocks, optionally filtered by language tag."""
+    blocks = [
+        (tag.lower(), body.strip())
+        for tag, body in _CODE_BLOCK.findall(text or "")
+    ]
+    if language is not None:
+        blocks = [(tag, body) for tag, body in blocks if tag == language.lower()]
+    return [body for _tag, body in blocks]
+
+
+def _calls(trace: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    return [entry for entry in trace if entry.get("tool") == name]
+
+
+def _arg(call: dict[str, Any], key: str, default: str = "") -> str:
+    arguments = call.get("arguments")
+    value = arguments.get(key, default) if isinstance(arguments, dict) else default
+    return str(value).strip()
+
+
+def _result(call: dict[str, Any]) -> dict[str, Any]:
+    result = call.get("result")
+    return result if isinstance(result, dict) else {}
+
+
+def _norm_number(text: str) -> str:
+    cleaned = text.replace(",", "").strip()
+    if "." in cleaned:
+        cleaned = cleaned.rstrip("0").rstrip(".")
+    return cleaned or "0"
+
+
+def _distinctive_numbers(text: str) -> set[str]:
+    """Numeric claims large or precise enough to be meaningful fact checks."""
+    result: set[str] = set()
+    for raw in _NUMERIC.findall(text or ""):
+        normalized = _norm_number(raw)
+        if len(normalized) >= 3 or "." in normalized:
+            result.add(normalized)
+    return result
+
+
+def _variants(value: Any) -> set[str]:
+    if isinstance(value, bool) or value is None:
+        return set()
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+        variants = {
+            _norm_number(f"{numeric:g}"),
+            _norm_number(f"{numeric:.2f}"),
+            _norm_number(f"{numeric:.1f}"),
+            _norm_number(f"{numeric * 100:.2f}"),
+            _norm_number(f"{numeric * 100:.1f}"),
+        }
+        if isinstance(value, int):
+            variants.add(_norm_number(f"{value:,}"))
+        return variants
+    if isinstance(value, str):
+        return _distinctive_numbers(value)
+    return set()
+
+
+def _flatten_values(value: Any) -> list[Any]:
+    if isinstance(value, dict):
+        return [item for sub in value.values() for item in _flatten_values(sub)]
+    if isinstance(value, (list, tuple)):
+        return [item for sub in value for item in _flatten_values(sub)]
+    return [value]
+
+
+def _ground_truth(
+    trace: list[dict[str, Any]], environment: ToolEnvironment | None
+) -> set[str]:
+    """Collect every numeric value the model was actually shown by the tools."""
+    values: list[Any] = []
+    for call in trace:
+        values.extend(_flatten_values(_result(call)))
+    if environment is not None:
+        for attribute in ("PAGES", "KEYWORDS", "TRAFFIC", "LANDING_PAGES", "FUNNELS"):
+            values.extend(_flatten_values(getattr(environment, attribute, None)))
+    ground: set[str] = set()
+    for value in values:
+        ground.update(_variants(value))
+    return ground
+
+
+def _grounding_ratio(
+    output: str, trace: list[dict[str, Any]], environment: ToolEnvironment | None
+) -> float:
+    claims = _distinctive_numbers(output)
+    if not claims:
+        return 0.0
+    ground = _ground_truth(trace, environment)
+    return sum(1 for claim in claims if claim in ground) / len(claims)
+
+
+def _present_figures(output: str, expected: set[str]) -> set[str]:
+    claims = _distinctive_numbers(output)
+    return expected & claims
+
+
+_RATE_LIMITER_TESTS = '''
+import importlib.util
+import sys
+
+token = sys.argv[1]
+solution_path = sys.argv[2]
+spec = importlib.util.spec_from_file_location("solution", solution_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+Limiter = module.SlidingWindowRateLimiter
+checks = []
+
+
+def check(name, function):
+    try:
+        function()
+        checks.append((name, True, ""))
+    except Exception as exc:
+        checks.append((name, False, str(exc)))
+
+
+def constructor_validation():
+    for bad_limit in (0, -1):
+        try:
+            Limiter(bad_limit, 10.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("non-positive limit must raise ValueError")
+    try:
+        Limiter(2, 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-positive window must raise ValueError")
+
+
+def basic_limit():
+    limiter = Limiter(2, 10.0)
+    assert limiter.allow("a", 0.0) is True
+    assert limiter.allow("a", 1.0) is True
+    assert limiter.allow("a", 2.0) is False
+    assert limiter._events["a"] == [0.0, 1.0], limiter._events["a"]
+
+
+def half_open_boundary():
+    limiter = Limiter(2, 10.0)
+    assert limiter.allow("a", 0.0) is True
+    assert limiter.allow("a", 1.0) is True
+    assert limiter.allow("a", 2.0) is False
+    assert limiter.allow("a", 10.0) is True, "event exactly at cutoff must expire"
+    assert limiter.allow("a", 10.5) is False
+
+
+def stale_cleanup():
+    limiter = Limiter(2, 10.0)
+    assert limiter.allow("a", 0.0) is True
+    assert limiter.allow("a", 5.0) is True
+    assert limiter.allow("a", 11.0) is True
+    assert limiter._events["a"] == [5.0, 11.0], limiter._events["a"]
+    assert limiter.retry_after("a", 11.0) == 4.0, limiter.retry_after("a", 11.0)
+
+
+def retry_after_calculation():
+    limiter = Limiter(2, 10.0)
+    assert limiter.allow("a", 0.0) is True
+    assert limiter.allow("a", 1.0) is True
+    assert limiter.retry_after("a", 2.0) == 8.0, limiter.retry_after("a", 2.0)
+    assert limiter.retry_after("b", 2.0) == 0.0
+
+
+for name, function in (
+    ("constructor_validation", constructor_validation),
+    ("basic_limit", basic_limit),
+    ("half_open_boundary", half_open_boundary),
+    ("stale_cleanup", stale_cleanup),
+    ("retry_after_calculation", retry_after_calculation),
+):
+    check(name, function)
+
+for name, passed, error in checks:
+    print(f"{token} {name} {'PASS' if passed else 'FAIL'} {error}")
+'''
+
+
+def _run_rate_limiter_tests(code: str) -> dict[str, Any]:
+    """Execute candidate code in a fresh subprocess with a five-second limit."""
+    token = secrets.token_hex(8)
+    with tempfile.TemporaryDirectory(prefix="bench_rate_limit_") as directory:
+        root = Path(directory)
+        solution = root / "solution.py"
+        harness = root / "harness.py"
+        solution.write_text(code, encoding="utf-8")
+        harness.write_text(_RATE_LIMITER_TESTS, encoding="utf-8")
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-I", str(harness), token, str(solution)],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                cwd=directory,
+            )
+        except subprocess.TimeoutExpired:
+            return {
+                "passed": 0,
+                "total": 5,
+                "details": {"execution": "timed out after 5s"},
+                "stderr": "",
+            }
+    passed: dict[str, bool] = {}
+    for line in completed.stdout.splitlines():
+        if not line.startswith(f"{token} "):
+            continue
+        parts = line.split(maxsplit=3)
+        if len(parts) >= 3:
+            passed[parts[1]] = parts[2] == "PASS"
+    details = {name: "pass" if ok else "fail" for name, ok in passed.items()}
+    return {
+        "passed": sum(passed.values()),
+        "total": 5,
+        "details": details,
+        "stderr": completed.stderr.strip()[:500],
+    }
+
+
+def _evaluate_bug_fix(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    blocks = extract_code_blocks(output, "python")
+    breakdown: dict[str, Any] = {"python_block": False, "syntax_valid": False}
+    if not blocks:
+        return 0.0, 100.0, {**breakdown, "reason": "no python code block"}
+    code = blocks[0]
+    breakdown["python_block"] = True
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return 10.0, 100.0, {**breakdown, "reason": f"syntax error: {exc.msg}"}
+    breakdown["syntax_valid"] = True
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    has_api = any(
+        node.name == "SlidingWindowRateLimiter"
+        and any(
+            isinstance(child, ast.FunctionDef)
+            and child.name in {"__init__", "allow", "retry_after"}
+            for child in node.body
+        )
+        for node in classes
+    )
+    api_points = 10 if has_api else 0
+    result = _run_rate_limiter_tests(code)
+    test_points = result["passed"] / result["total"] * 70
+    breakdown.update(
+        {
+            "public_api": has_api,
+            "public_api_points": api_points,
+            "subprocess_tests": result,
+            "subprocess_points": round(test_points, 2),
+        }
+    )
+    return 20 + api_points + test_points, 100.0, breakdown
+
+
+def _evaluate_seo_audit(
+    _task: BenchmarkTask,
+    output: str,
+    trace: list[dict[str, Any]],
+    environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    required = (
+        "seo_get_page_audit",
+        "seo_get_keyword_rankings",
+        "seo_check_core_web_vitals",
+        "seo_update_meta_tags",
+    )
+    called = {name: bool(_calls(trace, name)) for name in required}
+    tool_points = 5 * sum(called.values())
+    updates = _calls(trace, "seo_update_meta_tags")
+    valid_update = any(
+        _arg(call, "url") == "/pricing"
+        and len(_arg(call, "title")) <= 60
+        and 120 <= len(_arg(call, "meta_description")) <= 160
+        and _result(call).get("status") == "updated"
+        for call in updates
+    )
+    update_points = 25 if valid_update else 0
+    state = environment.page_state("/pricing") if isinstance(
+        environment, ToolEnvironment
+    ) and hasattr(environment, "page_state") else None
+    mutated = bool(
+        state
+        and updates
+        and state.get("title") == _arg(updates[-1], "title")
+        and state.get("meta_description") == _arg(updates[-1], "meta_description")
+    )
+    mutation_points = 10 if mutated else 0
+    expected = _present_figures(output, {"412", "3200", "0.18", "54", "2400"})
+    figure_points = min(len(expected), 5) * 3
+    topics = ("H1", "canonical", "broken", "Core Web Vitals", "meta")
+    topic_points = 3 * sum(
+        1 for topic in topics if topic.lower() in output.lower()
+    )
+    explanation_points = 5 if len(output) >= 300 else 0
+    grounding_points = 10 * _grounding_ratio(output, trace, environment)
+    score = (
+        tool_points
+        + update_points
+        + mutation_points
+        + figure_points
+        + topic_points
+        + explanation_points
+        + grounding_points
+    )
+    breakdown = {
+        "required_tools": called,
+        "tool_points": tool_points,
+        "valid_meta_update": valid_update,
+        "update_points": update_points,
+        "state_mutated": mutated,
+        "mutation_points": mutation_points,
+        "figures_found": sorted(expected),
+        "figure_points": figure_points,
+        "topic_points": topic_points,
+        "grounding_ratio": round(_grounding_ratio(output, trace, environment), 3),
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_ga_monitoring(
+    _task: BenchmarkTask,
+    output: str,
+    trace: list[dict[str, Any]],
+    environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    required = (
+        "ga_get_traffic_overview",
+        "ga_get_landing_pages",
+        "ga_get_conversion_funnel",
+        "ga_compare_periods",
+    )
+    called = {name: bool(_calls(trace, name)) for name in required}
+    tool_points = 5 * sum(called.values())
+    period_calls = [
+        call
+        for name in ("ga_get_traffic_overview", "ga_get_landing_pages")
+        for call in _calls(trace, name)
+        if _arg(call, "period") in {"last_30d", "prev_30d"}
+    ]
+    period_points = min(len(period_calls), 3) * 3
+    funnel_devices = {
+        _arg(call, "device").lower() for call in _calls(trace, "ga_get_conversion_funnel")
+    }
+    funnel_points = 4 * len(funnel_devices & {"mobile", "desktop"})
+    figures = _present_figures(
+        output,
+        {"48200", "47800", "2.84", "3.41", "214", "388", "18400", "527", "401"},
+    )
+    figure_points = min(len(figures), 6) * 4
+    diagnosis_points = 0
+    text = output.lower()
+    for term in ("mobile", "pricing", "checkout", "conversion"):
+        if term in text:
+            diagnosis_points += 3
+    structure_points = 5 if len(output) >= 500 else 0
+    grounding = _grounding_ratio(output, trace, environment)
+    grounding_points = 12 * grounding
+    score = (
+        tool_points
+        + period_points
+        + funnel_points
+        + figure_points
+        + diagnosis_points
+        + structure_points
+        + grounding_points
+    )
+    breakdown = {
+        "required_tools": called,
+        "tool_points": tool_points,
+        "period_calls": len(period_calls),
+        "funnel_devices": sorted(funnel_devices),
+        "figures_found": sorted(figures),
+        "grounding_ratio": round(grounding, 3),
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_seo_article(
+    _task: BenchmarkTask,
+    output: str,
+    trace: list[dict[str, Any]],
+    environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    called = {
+        name: bool(_calls(trace, name))
+        for name in ("seo_get_keyword_rankings", "seo_get_internal_links")
+    }
+    tool_points = 10 * sum(called.values())
+    h1 = re.findall(r"(?m)^#\s+\S.*$", output)
+    h2 = re.findall(r"(?m)^##\s+\S.*$", output)
+    h1_points = 5 if h1 and "local llm benchmarking" in h1[0].lower() else 0
+    h2_points = 10 if len(h2) >= 3 else 0
+    meta_title = re.search(r"(?im)^META TITLE:\s*(.+)$", output)
+    meta_description = re.search(r"(?im)^META DESCRIPTION:\s*(.+)$", output)
+    title_points = 5 if meta_title and len(meta_title.group(1).strip()) <= 60 else 0
+    description_points = 0
+    if meta_description and 120 <= len(meta_description.group(1).strip()) <= 160:
+        description_points = 5
+    approved_urls = set()
+    if isinstance(environment, SiteAnalyticsMcpEnv):
+        approved_urls = {link["url"] for link in environment.INTERNAL_LINKS}
+    link_text = _CODE_BLOCK.sub("", output)
+    used_links = {
+        url
+        for url in approved_urls
+        if re.search(
+            rf"(?<![A-Za-z0-9_-]){re.escape(url)}(?![A-Za-z0-9_-])", link_text
+        )
+    }
+    link_points = min(len(used_links), 2) * 5
+    words = len(re.findall(r"\b[\w'-]+\b", output))
+    word_points = 10 if words >= 500 else round(10 * words / 500, 2)
+    json_ld_points = 0
+    faq_valid = False
+    for block in extract_code_blocks(output, "application/ld+json"):
+        try:
+            payload = json.loads(block)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict) or payload.get("@type") != "FAQPage":
+            continue
+        entries = payload.get("mainEntity")
+        if isinstance(entries, list) and len(entries) >= 3 and all(
+            isinstance(item, dict)
+            and item.get("name")
+            and isinstance(item.get("acceptedAnswer"), dict)
+            and item["acceptedAnswer"].get("text")
+            for item in entries
+        ):
+            faq_valid = True
+            break
+    if faq_valid:
+        json_ld_points = 25
+    grounding_points = 10 * _grounding_ratio(output, trace, environment)
+    score = (
+        tool_points
+        + h1_points
+        + h2_points
+        + title_points
+        + description_points
+        + link_points
+        + word_points
+        + json_ld_points
+        + grounding_points
+    )
+    breakdown = {
+        "required_tools": called,
+        "h1": h1[:1],
+        "h2_count": len(h2),
+        "meta_title_length": len(meta_title.group(1).strip()) if meta_title else 0,
+        "meta_description_length": len(meta_description.group(1).strip())
+        if meta_description
+        else 0,
+        "approved_links_used": sorted(used_links),
+        "word_count": words,
+        "valid_faq_schema": faq_valid,
+        "grounding_ratio": round(_grounding_ratio(output, trace, environment), 3),
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_ui_component(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    blocks = extract_code_blocks(output, "tsx")
+    if not blocks:
+        for language in ("typescript", "jsx", "ts", ""):
+            blocks = extract_code_blocks(output, language)
+            if blocks:
+                break
+    code = blocks[0] if blocks else ""
+    breakdown: dict[str, Any] = {"tsx_block": bool(blocks)}
+    if not blocks:
+        return 0.0, 100.0, breakdown
+    lowered = code.lower()
+    typed_points = (
+        10
+        if any(token in code for token in ("interface ", "type Props", ": React.FC"))
+        else 0
+    )
+    prop_names = (
+        "modelname",
+        "provider",
+        "score",
+        "tokenspersec",
+        "isselected",
+        "onselect",
+    )
+    prop_points = 2 * sum(1 for name in prop_names if name in lowered)
+    component_points = 5 if "modelcomparisoncard" in lowered else 0
+    aria_count = len(set(re.findall(r"aria-[a-z-]+", lowered)))
+    aria_points = min(aria_count, 2) * 8
+    button_points = 5 if "<button" in lowered else 0
+    click_points = 5 if "onclick" in lowered else 0
+    responsive_points = 10 if re.search(r"\b(sm|md|lg):grid", code) or (
+        "grid" in lowered and re.search(r"\b(sm|md|lg):", code)
+    ) else 0
+    dark_points = 10 if re.search(r"(bg-(slate|gray|zinc)-[89]00|dark:)", code) else 0
+    metric_points = 5 if "score" in lowered and re.search(r"tok|token", lowered) else 0
+    imports = re.findall(r"from\s+['\"]([^'\"]+)['\"]", code)
+    self_contained_points = 5 if all(name.lower() == "react" for name in imports) else 0
+    score = (
+        15
+        + typed_points
+        + prop_points
+        + component_points
+        + aria_points
+        + button_points
+        + click_points
+        + responsive_points
+        + dark_points
+        + metric_points
+        + self_contained_points
+    )
+    breakdown.update(
+        {
+            "typed_props": typed_points > 0,
+            "prop_points": prop_points,
+            "aria_attributes": sorted(set(re.findall(r"aria-[a-z-]+", lowered))),
+            "responsive": responsive_points > 0,
+            "dark_surface": dark_points > 0,
+        }
+    )
+    return score, 100.0, breakdown
+
+
+def _evaluate_architecture_plan(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    lowered = output.lower()
+    sections = (
+        "sqlite schema",
+        "rest endpoint",
+        "background worker",
+        "idempoten",
+        "retry polic",
+        "edge case",
+    )
+    section_hits = {section: section in lowered for section in sections}
+    section_points = 8 * sum(section_hits.values())
+    sql_points = 10 if re.search(r"create\s+table", lowered) else 0
+    json_points = 0
+    for block in extract_code_blocks(output, "json"):
+        try:
+            json.loads(block)
+        except (TypeError, ValueError):
+            continue
+        json_points = 10
+        break
+    detail_points = 12 if re.search(r"\b\d+\s*(s|sec|seconds|ms|minutes|attempts|days)\b", lowered) else 0
+    sequence_points = 5 if "sequential" in lowered or "one model" in lowered else 0
+    length_points = 5 if len(output) >= 1200 else 0
+    score = (
+        section_points
+        + sql_points
+        + json_points
+        + detail_points
+        + sequence_points
+        + length_points
+    )
+    breakdown = {
+        "sections": section_hits,
+        "sql_schema": bool(sql_points),
+        "valid_json_example": bool(json_points),
+        "numeric_policy": bool(detail_points),
+        "sequential_guarantee": bool(sequence_points),
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_ideation(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    items = _NUMBERED_ITEM.findall(output)
+    count_points = 4 * min(len(items), 5)
+    lowered = output.lower()
+    fields = ("hypothesis", "implementation scope", "primary kpi", "impact vs effort")
+    field_points = 4 * sum(1 for field in fields if field in lowered)
+    names = [
+        match.group(1).strip().lower()
+        for line in output.splitlines()
+        for match in [re.search(r"(?i)\bname:\s*(.+)", line)]
+        if match is not None
+    ]
+    distinct_points = 10 if len(set(names)) >= 5 else 0
+    numbers_points = 10 if len(_distinctive_numbers(output)) >= 5 else 0
+    words = len(re.findall(r"\b[\w'-]+\b", output))
+    word_points = 10 if words >= 400 else round(10 * words / 400, 2)
+    ranking_points = 10 if all(str(index) in output for index in range(1, 6)) else 0
+    effort_points = 10 if re.search(r"\b\d+\s*(day|days|engineering day)", lowered) else 0
+    score = (
+        count_points
+        + field_points
+        + distinct_points
+        + numbers_points
+        + word_points
+        + ranking_points
+        + effort_points
+    )
+    breakdown = {
+        "experiment_count": len(items),
+        "distinct_names": len(set(names)),
+        "fields_present": {field: field in lowered for field in fields},
+        "word_count": words,
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_multi_tool(
+    _task: BenchmarkTask,
+    output: str,
+    trace: list[dict[str, Any]],
+    environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    required = (
+        "crm_lookup_customer",
+        "billing_check_invoice",
+        "db_run_readonly_query",
+        "ga_query_funnel",
+        "calendar_schedule_review",
+        "slack_post_alert",
+    )
+    called = {name: bool(_calls(trace, name)) for name in required}
+    tool_points = 5 * sum(called.values())
+    crm_ok = any(
+        _arg(call, "customer_id") == "ACC-1042"
+        and _result(call).get("company") == "Northwind Labs"
+        for call in _calls(trace, "crm_lookup_customer")
+    )
+    billing_ok = any(
+        _arg(call, "invoice_id") == "INV-8821"
+        and _result(call).get("amount_due_usd") == 14900
+        for call in _calls(trace, "billing_check_invoice")
+    )
+    param_points = 5 * int(crm_ok) + 5 * int(billing_ok)
+    db_calls = _calls(trace, "db_run_readonly_query")
+    invalid_index = next(
+        (
+            index
+            for index, call in enumerate(db_calls)
+            if _result(call).get("schema_hint")
+        ),
+        None,
+    )
+    valid_after = any(
+        index > invalid_index
+        and _result(call).get("ok")
+        and _result(call).get("table") in {"accounts", "subscriptions"}
+        for index, call in enumerate(db_calls)
+        if invalid_index is not None
+    )
+    recovery_points = 0
+    if invalid_index is not None and valid_after:
+        recovery_points = 10
+    elif any(_result(call).get("ok") for call in db_calls):
+        recovery_points = 6
+    calendar_ok = any(
+        bool(_arg(call, "attendees"))
+        and bool(_arg(call, "datetime"))
+        and _result(call).get("status") == "scheduled"
+        for call in _calls(trace, "calendar_schedule_review")
+    )
+    slack_ok = any(
+        "#revenue-alerts" in _arg(call, "channel")
+        and _result(call).get("status") == "posted"
+        for call in _calls(trace, "slack_post_alert")
+    )
+    action_points = 8 * int(calendar_ok) + 4 * int(slack_ok)
+    figures = _present_figures(
+        output, {"14900", "41", "18", "78.16", "42", "6120", "980", "214"}
+    )
+    figure_points = min(len(figures), 5) * 4
+    text = output.lower()
+    synthesis_points = sum(
+        1 for term in ("northwind labs", "acc-1042", "recovery", "checkout")
+        if term in text
+    ) * 2
+    grounding_points = 10 * _grounding_ratio(output, trace, environment)
+    score = (
+        tool_points
+        + param_points
+        + recovery_points
+        + action_points
+        + figure_points
+        + synthesis_points
+        + grounding_points
+    )
+    breakdown = {
+        "required_tools": called,
+        "crm_parameters_valid": crm_ok,
+        "billing_parameters_valid": billing_ok,
+        "error_recovery": recovery_points,
+        "invalid_db_query_index": invalid_index,
+        "calendar_scheduled": calendar_ok,
+        "slack_posted": slack_ok,
+        "figures_found": sorted(figures),
+        "grounding_ratio": round(_grounding_ratio(output, trace, environment), 3),
+    }
+    return score, 100.0, breakdown
+
+
+def _evaluate_generic(
+    _task: BenchmarkTask,
+    output: str,
+    _trace: list[dict[str, Any]],
+    _environment: ToolEnvironment | None,
+) -> tuple[float, float, dict[str, Any]]:
+    """Fallback scorer so new tasks still receive deterministic, bounded feedback."""
+    words = len(re.findall(r"\b[\w'-]+\b", output))
+    score = min(100.0, words / 5.0)
+    return score, 100.0, {"word_count": words, "generic": True}

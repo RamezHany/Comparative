@@ -1,0 +1,282 @@
+"""HTTP endpoints for health, telemetry, discovery, and model lifecycle."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import PlainTextResponse, StreamingResponse
+
+from app.benchmarks.advisor import build_report, load_latest_results
+from app.benchmarks.exporter import export_leaderboard_csv, export_run_csv
+from app.benchmarks.runner import RunConflictError, benchmark_runner
+from app.benchmarks.suites import suite_summaries
+from app.db import db
+from app.schemas import (
+    BenchmarkCancelResponse,
+    BenchmarkRunCreate,
+    BenchmarkRunDetail,
+    BenchmarkRunSummary,
+    BenchmarkSuiteListResponse,
+    HealthResponse,
+    LeaderboardResponse,
+    LifecycleStatus,
+    ModelActionRequest,
+    ModelActionResponse,
+)
+from app.services.discovery import discover_all_models
+from app.services.hardware import get_hardware_snapshot
+from app.services.lifecycle import lifecycle_manager
+
+router = APIRouter(prefix="/api")
+
+_DISCOVERY_CACHE_TTL_SEC = 30.0
+_discovery_cache: dict[str, dict[str, Any]] = {}
+
+
+def _is_model_loaded(model: dict[str, Any], lifecycle: LifecycleStatus) -> bool:
+    """Resolve a discovered model's residency against the live lifecycle state."""
+    keys = (
+        lifecycle.loaded_ollama
+        if model["provider"] == "ollama"
+        else lifecycle.loaded_lmstudio
+    )
+    model_key = model["model_key"]
+    variants = {model_key}
+    if ":" in model_key:
+        variants.add(model_key.split(":", 1)[0])
+    return any(
+        key in variants or key.startswith(f"{model_key}@") for key in keys
+    )
+
+
+@router.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    """Report that the backend process is alive."""
+    return HealthResponse()
+
+
+@router.get("/hardware/current")
+async def hardware_current() -> dict[str, Any]:
+    """Return a live hardware snapshot."""
+    return get_hardware_snapshot().model_dump()
+
+
+@router.get("/models")
+async def models(
+    refresh: bool = False,
+    include_embeddings: bool = False,
+) -> dict[str, Any]:
+    """List discovered models with provider status and current lifecycle state."""
+    cache_key = str(include_embeddings)
+    now = time.monotonic()
+    cached = _discovery_cache.get(cache_key)
+    if refresh or cached is None or now >= cached["expires"]:
+        discovered, provider_status = await discover_all_models(
+            include_embeddings=include_embeddings
+        )
+        cached = {
+            "payload": {
+                "models": [model.model_dump() for model in discovered],
+                "providers": {
+                    provider: status.model_dump()
+                    for provider, status in provider_status.items()
+                },
+            },
+            "expires": now + _DISCOVERY_CACHE_TTL_SEC,
+        }
+        _discovery_cache[cache_key] = cached
+
+    lifecycle = await lifecycle_manager.get_loaded_models()
+    payload = dict(cached["payload"])
+    payload["models"] = [
+        {**model, "is_loaded": _is_model_loaded(model, lifecycle)}
+        for model in cached["payload"]["models"]
+    ]
+    return {**payload, "lifecycle": lifecycle.model_dump()}
+
+
+@router.get("/lifecycle/status", response_model=LifecycleStatus)
+async def lifecycle_status() -> LifecycleStatus:
+    """Report which models are currently loaded in each provider."""
+    return await lifecycle_manager.get_loaded_models()
+
+
+@router.post("/models/load", response_model=ModelActionResponse)
+async def load_model(request: ModelActionRequest) -> ModelActionResponse:
+    """Unload all models, then load the requested one exclusively."""
+    error: str | None = None
+    load_time_ms: float | None = None
+    try:
+        load_time_ms = await lifecycle_manager.load_model(
+            request.provider, request.model_key
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        error = str(exc)
+    lifecycle = await lifecycle_manager.get_loaded_models()
+    return ModelActionResponse(
+        provider=request.provider,
+        model_key=request.model_key,
+        action="load",
+        success=error is None,
+        load_time_ms=load_time_ms,
+        lifecycle=lifecycle,
+        error=error,
+    )
+
+
+@router.post("/models/unload", response_model=ModelActionResponse)
+async def unload_model(request: ModelActionRequest) -> ModelActionResponse:
+    """Unload one specific model from its provider."""
+    error: str | None = None
+    try:
+        await lifecycle_manager.unload_model(request.provider, request.model_key)
+    except (OSError, RuntimeError, ValueError) as exc:
+        error = str(exc)
+    lifecycle = await lifecycle_manager.get_loaded_models()
+    return ModelActionResponse(
+        provider=request.provider,
+        model_key=request.model_key,
+        action="unload",
+        success=error is None,
+        lifecycle=lifecycle,
+        error=error,
+    )
+
+
+@router.post("/models/unload-all", response_model=ModelActionResponse)
+async def unload_all_models() -> ModelActionResponse:
+    """Release every loaded model from both providers."""
+    error: str | None = None
+    try:
+        await lifecycle_manager.unload_all()
+    except (OSError, RuntimeError, ValueError) as exc:
+        error = str(exc)
+    lifecycle = await lifecycle_manager.get_loaded_models()
+    return ModelActionResponse(
+        action="unload-all",
+        success=error is None and lifecycle.clean,
+        lifecycle=lifecycle,
+        error=error,
+    )
+
+
+async def _leaderboard() -> dict[str, Any]:
+    """Build the recommendation report from the newest result per model and task."""
+    results = await load_latest_results(db)
+    return build_report(results)
+
+
+@router.get("/benchmarks/suites", response_model=BenchmarkSuiteListResponse)
+async def benchmark_suites() -> BenchmarkSuiteListResponse:
+    """List the fixed suites and tasks used for every model."""
+    suites = suite_summaries()
+    return BenchmarkSuiteListResponse(
+        suites=suites,
+        total_tasks=sum(suite["task_count"] for suite in suites),
+    )
+
+
+@router.post(
+    "/benchmarks/runs", response_model=BenchmarkRunSummary, status_code=201
+)
+async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSummary:
+    """Start a sequential benchmark run in the background."""
+    try:
+        created = await benchmark_runner.start_run(
+            request.mode, request.model_ids, request.suite_ids
+        )
+    except RunConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BenchmarkRunSummary(**created)
+
+
+@router.get("/benchmarks/runs", response_model=list[BenchmarkRunSummary])
+async def list_benchmark_runs(limit: int = 100) -> list[BenchmarkRunSummary]:
+    """Return the most recent benchmark runs."""
+    rows = await benchmark_runner.list_runs(limit)
+    return [BenchmarkRunSummary.from_row(row) for row in rows]
+
+
+@router.get("/benchmarks/runs/{run_id}", response_model=BenchmarkRunDetail)
+async def get_benchmark_run(run_id: str) -> BenchmarkRunDetail:
+    """Return one run together with its task results."""
+    row = await benchmark_runner.get_run(run_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    detail = BenchmarkRunSummary.from_row(row)
+    results = await benchmark_runner.get_task_results(run_id)
+    report = LeaderboardResponse(**build_report(results))
+    return BenchmarkRunDetail(
+        **detail.model_dump(), task_results=results, report=report
+    )
+
+
+@router.get("/benchmarks/runs/{run_id}/stream")
+async def stream_benchmark_run(run_id: str) -> StreamingResponse:
+    """Stream live benchmark progress as Server-Sent Events."""
+    if await benchmark_runner.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    return StreamingResponse(
+        benchmark_runner.event_stream(run_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post(
+    "/benchmarks/runs/{run_id}/cancel", response_model=BenchmarkCancelResponse
+)
+async def cancel_benchmark_run(run_id: str) -> BenchmarkCancelResponse:
+    """Request clean cooperative cancellation of an active run."""
+    if await benchmark_runner.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    cancelled = benchmark_runner.cancel_run(run_id)
+    message = (
+        "Cancellation requested; the run will stop after the current step."
+        if cancelled
+        else "The run is not active and cannot be cancelled."
+    )
+    return BenchmarkCancelResponse(
+        run_id=run_id, cancelled=cancelled, message=message
+    )
+
+
+@router.get("/benchmarks/runs/{run_id}/export.csv", response_class=PlainTextResponse)
+async def export_benchmark_run_csv(run_id: str) -> PlainTextResponse:
+    """Export one run's task results as UTF-8 CSV."""
+    run = await benchmark_runner.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    results = await benchmark_runner.get_task_results(run_id)
+    profiles = build_report(results)["profiles"]
+    content = export_run_csv(run, results, profiles)
+    return PlainTextResponse(
+        content,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="benchmark-run-{run_id}.csv"'
+        },
+    )
+
+
+@router.get("/benchmarks/leaderboard", response_model=LeaderboardResponse)
+async def benchmark_leaderboard() -> LeaderboardResponse:
+    """Return category winners and the 'When to Use Each Model' profiles."""
+    return LeaderboardResponse(**await _leaderboard())
+
+
+@router.get(
+    "/benchmarks/leaderboard/export.csv", response_class=PlainTextResponse
+)
+async def export_leaderboard_csv_endpoint() -> PlainTextResponse:
+    """Export the global leaderboard comparison as UTF-8 CSV."""
+    report = await _leaderboard()
+    return PlainTextResponse(
+        export_leaderboard_csv(report),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="benchmark-leaderboard.csv"'},
+    )

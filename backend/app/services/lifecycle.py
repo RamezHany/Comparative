@@ -1,0 +1,248 @@
+"""Strictly sequential model lifecycle management for Ollama and LM Studio."""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import time
+from typing import Any
+
+import httpx
+
+from app.config import Settings, settings
+from app.schemas import LifecycleStatus, ProviderType
+from app.services.discovery import (
+    decode_cli_json,
+    lmstudio_loaded_keys,
+    ollama_loaded_keys,
+    run_lms,
+)
+
+_RECLAMATION_DELAY_SEC = 0.5
+_POLL_INTERVAL_SEC = 0.25
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _matches_loaded_key(key: str, model_key: str) -> bool:
+    """Match a loaded LM Studio key, including its loaded-instance variant suffix."""
+    return key == model_key or key.startswith(f"{model_key}@")
+
+
+class ModelLifecycleManager:
+    """Ensures that never more than one model occupies inference memory."""
+
+    def __init__(self, config: Settings | None = None) -> None:
+        self.config = config or settings
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        base_url: str | None = None,
+        timeout_sec: float = 5.0,
+    ) -> Any:
+        url = base_url or self.config.ollama_base_url
+        async with httpx.AsyncClient(base_url=url, timeout=timeout_sec) as client:
+            response = await client.request(method, path, json=payload)
+            response.raise_for_status()
+            if not response.content:
+                return {}
+            try:
+                return response.json()
+            except ValueError:
+                return {}
+
+    async def _ollama_loaded_keys(self) -> set[str]:
+        try:
+            return ollama_loaded_keys(await self._request("GET", "/api/ps"))
+        except (httpx.HTTPError, ValueError, OSError):
+            return set()
+
+    async def _lmstudio_loaded_keys(self) -> set[str]:
+        try:
+            output = await run_lms("ps", "--json")
+            return lmstudio_loaded_keys(decode_cli_json(output))
+        except (OSError, RuntimeError, asyncio.TimeoutError, ValueError):
+            pass
+        try:
+            payload = await self._request(
+                "GET",
+                "/api/v0/models",
+                base_url=self.config.lmstudio_base_url,
+            )
+            return lmstudio_loaded_keys(payload, loaded_only=True)
+        except (httpx.HTTPError, ValueError, OSError):
+            return set()
+
+    async def get_loaded_models(self) -> LifecycleStatus:
+        """Report which models are currently resident in each provider."""
+        ollama, lmstudio = await asyncio.gather(
+            self._ollama_loaded_keys(), self._lmstudio_loaded_keys()
+        )
+        return LifecycleStatus(
+            loaded_ollama=sorted(ollama),
+            loaded_lmstudio=sorted(lmstudio),
+            clean=not ollama and not lmstudio,
+        )
+
+    async def _run_ollama_cli(self, *args: str) -> bool:
+        """Run an ollama CLI command as a fallback when the HTTP API fails."""
+        try:
+            process = await asyncio.create_subprocess_exec(
+                self.config.ollama_cli_path,
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
+            _stdout, _stderr = await asyncio.wait_for(process.communicate(), timeout=10)
+            return process.returncode == 0
+        except (OSError, asyncio.TimeoutError):
+            return False
+
+    async def _unload_ollama_once(self, model_key: str) -> None:
+        """Ask Ollama to release one model, with a CLI fallback."""
+        try:
+            await self._request(
+                "POST",
+                "/api/generate",
+                {"model": model_key, "prompt": "", "keep_alive": 0},
+                timeout_sec=10.0,
+            )
+            return
+        except (httpx.HTTPError, ValueError, OSError):
+            pass
+        await self._run_ollama_cli("stop", model_key)
+
+    async def _force_unload(self, status: LifecycleStatus) -> None:
+        for key in status.loaded_ollama:
+            await self._unload_ollama_once(key)
+        # Always clear LM Studio, even if its loaded-model report is stale.
+        try:
+            await run_lms("unload", "--all")
+        except (OSError, RuntimeError, asyncio.TimeoutError):
+            pass
+
+    async def unload_all(self, timeout_sec: float = 30.0) -> None:
+        """Unload every model from both providers and verify memory is freed."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_sec
+
+        initial = await self.get_loaded_models()
+        await self._force_unload(initial)
+
+        while True:
+            status = await self.get_loaded_models()
+            if status.clean:
+                break
+            if loop.time() >= deadline:
+                raise RuntimeError(
+                    "Models could not be unloaded within "
+                    f"{timeout_sec:.1f}s: ollama={status.loaded_ollama}, "
+                    f"lmstudio={status.loaded_lmstudio}"
+                )
+            await asyncio.sleep(_POLL_INTERVAL_SEC)
+            await self._force_unload(status)
+
+        # Give the OS and GPUs a moment to reclaim freed memory.
+        await asyncio.sleep(_RECLAMATION_DELAY_SEC)
+
+    async def load_model(
+        self,
+        provider: ProviderType,
+        model_key: str,
+        timeout_sec: float = 120.0,
+    ) -> float:
+        """Load exactly one model after unloading everything else; return elapsed ms."""
+        await self.unload_all()
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_sec
+        started = time.perf_counter()
+        if provider == "ollama":
+            try:
+                await self._request(
+                    "POST",
+                    "/api/generate",
+                    {
+                        "model": model_key,
+                        "prompt": "",
+                        "keep_alive": "10m",
+                        "stream": False,
+                    },
+                    timeout_sec=min(timeout_sec, 30.0),
+                )
+            except (httpx.HTTPError, ValueError, OSError) as exc:
+                raise RuntimeError(
+                    f"Failed to load Ollama model {model_key}: {exc}"
+                ) from exc
+            while model_key not in await self._ollama_loaded_keys():
+                if loop.time() >= deadline:
+                    raise RuntimeError(
+                        f"Ollama model {model_key} was not loaded within "
+                        f"{timeout_sec:.1f}s"
+                    )
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
+        elif provider == "lmstudio":
+            server_ready = False
+            try:
+                await self._request(
+                    "GET",
+                    "/v1/models",
+                    base_url=self.config.lmstudio_base_url,
+                    timeout_sec=2.0,
+                )
+                server_ready = True
+            except (httpx.HTTPError, ValueError, OSError):
+                pass
+            if not server_ready:
+                try:
+                    server_status = await run_lms("server", "status")
+                except (OSError, RuntimeError, asyncio.TimeoutError):
+                    server_status = ""
+                if not any(
+                    word in server_status.lower() for word in ("running", "started")
+                ):
+                    await run_lms("server", "start")
+            await run_lms("load", model_key, "-y", timeout_sec=timeout_sec)
+            while not any(
+                _matches_loaded_key(key, model_key)
+                for key in await self._lmstudio_loaded_keys()
+            ):
+                if loop.time() >= deadline:
+                    raise RuntimeError(
+                        f"LM Studio model {model_key} was not loaded within "
+                        f"{timeout_sec:.1f}s"
+                    )
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
+        else:
+            raise ValueError(f"Unsupported provider: {provider}")
+
+        return round((time.perf_counter() - started) * 1000.0, 2)
+
+    async def unload_model(self, provider: ProviderType, model_key: str) -> None:
+        """Unload one specific model and verify it is no longer resident."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 30.0
+        if provider == "ollama":
+            await self._unload_ollama_once(model_key)
+            while model_key in await self._ollama_loaded_keys():
+                if loop.time() >= deadline:
+                    raise RuntimeError(f"Ollama model {model_key} is still loaded")
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
+        elif provider == "lmstudio":
+            await run_lms("unload", model_key)
+            while any(
+                _matches_loaded_key(key, model_key)
+                for key in await self._lmstudio_loaded_keys()
+            ):
+                if loop.time() >= deadline:
+                    raise RuntimeError(f"LM Studio model {model_key} is still loaded")
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
+        else:
+            raise ValueError(f"Unsupported provider: {provider}")
+
+
+lifecycle_manager = ModelLifecycleManager()

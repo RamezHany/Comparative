@@ -1,0 +1,516 @@
+"""Strictly sequential benchmark execution with live SSE progress events."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from collections import defaultdict
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Callable
+
+from app.benchmarks.evaluator import evaluate
+from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
+from app.benchmarks.suites import SUITES, BenchmarkTask, select_tasks
+from app.db import Database, db
+from app.schemas import DiscoveredModel
+from app.services.discovery import discover_all_models
+from app.services.hardware import HardwareSampler
+from app.services.inference import InferenceClient, InferenceResult
+from app.services.lifecycle import ModelLifecycleManager, lifecycle_manager as global_lifecycle
+
+TERMINAL_EVENTS = frozenset({"run_completed", "run_failed", "run_cancelled"})
+
+
+class RunConflictError(RuntimeError):
+    """Raised when a run is requested while another run is still active."""
+
+
+@dataclass(frozen=True)
+class BenchmarkEvent:
+    """One SSE progress event emitted during a benchmark run."""
+
+    event: str
+    run_id: str
+    timestamp: str
+    data: dict[str, Any]
+
+    def to_sse(self) -> str:
+        payload = {
+            "event": self.event,
+            "run_id": self.run_id,
+            "timestamp": self.timestamp,
+            "data": self.data,
+        }
+        return (
+            f"event: {self.event}\n"
+            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        )
+
+
+class BenchmarkRunner:
+    """Runs models one at a time and always releases inference memory between them."""
+
+    def __init__(
+        self,
+        *,
+        database: Database | None = None,
+        inference: InferenceClient | None = None,
+        lifecycle: ModelLifecycleManager | None = None,
+        discover: Callable[[], Any] | None = None,
+    ) -> None:
+        self.database = database or db
+        self.inference = inference or InferenceClient()
+        self.lifecycle_manager = lifecycle or global_lifecycle
+        self.discover = discover or discover_all_models
+        self._active_run_id: str | None = None
+        self._lock = asyncio.Lock()
+        self._history: dict[str, list[BenchmarkEvent]] = defaultdict(list)
+        self._subscribers: dict[str, set[asyncio.Queue[BenchmarkEvent | None]]] = (
+            defaultdict(set)
+        )
+        self._cancel_requested: set[str] = set()
+        self._environment_factories: dict[str, Callable[[], ToolEnvironment]] = {
+            "site_analytics": lambda: build_environment("site_analytics"),
+            "multi_tool": lambda: build_environment("multi_tool"),
+        }
+
+    @property
+    def active_run_id(self) -> str | None:
+        return self._active_run_id
+
+    async def start_run(
+        self,
+        mode: str = "full",
+        model_ids: Sequence[str] | None = None,
+        suite_ids: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        """Create a run, launch it in the background, and return its initial row."""
+        if mode not in {"full", "custom"}:
+            raise ValueError(f"Unsupported run mode: {mode}")
+        selected_suites = list(suite_ids or [])
+        unknown_suites = set(selected_suites) - {suite.id for suite in SUITES}
+        if unknown_suites:
+            raise ValueError(
+                f"Unknown suite ids: {', '.join(sorted(unknown_suites))}"
+            )
+        tasks = select_tasks(selected_suites)
+        async with self._lock:
+            if self._active_run_id is not None:
+                raise RunConflictError(
+                    f"A benchmark run is already active: {self._active_run_id}"
+                )
+            models = await self._select_models(mode, list(model_ids or []))
+            if not models:
+                raise ValueError("No LLM models available for benchmarking")
+            run_id = str(uuid.uuid4())
+            created_at = datetime.now().astimezone().isoformat()
+            await self.database.create_run(
+                run_id=run_id,
+                created_at=created_at,
+                status="running",
+                mode=mode,
+                selected_models_json=json.dumps([model.id for model in models]),
+                selected_suites_json=json.dumps(selected_suites),
+            )
+            self._active_run_id = run_id
+            asyncio.create_task(self._execute(run_id, models, tasks))
+            return {
+                "id": run_id,
+                "created_at": created_at,
+                "finished_at": None,
+                "status": "running",
+                "mode": mode,
+                "selected_models": [model.id for model in models],
+                "selected_suites": selected_suites,
+                "summary": None,
+                "error": None,
+            }
+
+    async def _select_models(
+        self, mode: str, model_ids: list[str]
+    ) -> list[DiscoveredModel]:
+        discovered, _statuses = await self.discover()
+        models = [model for model in discovered if model.model_type == "llm"]
+        if mode == "custom" and model_ids:
+            wanted = set(model_ids)
+            selected = [model for model in models if model.id in wanted]
+            missing = wanted - {model.id for model in selected}
+            if missing:
+                raise ValueError(
+                    f"Unknown model ids: {', '.join(sorted(missing))}"
+                )
+            return selected
+        return models
+
+    def cancel_run(self, run_id: str) -> bool:
+        """Request cooperative cancellation; the current step still finishes cleanly."""
+        if run_id != self._active_run_id:
+            return False
+        self._cancel_requested.add(run_id)
+        return True
+
+    def _cancelled(self, run_id: str) -> bool:
+        return run_id in self._cancel_requested
+
+    async def _emit(self, run_id: str, event: str, data: dict[str, Any]) -> None:
+        record = BenchmarkEvent(
+            event=event,
+            run_id=run_id,
+            timestamp=datetime.now().astimezone().isoformat(),
+            data=data,
+        )
+        self._history[run_id].append(record)
+        for queue in list(self._subscribers.get(run_id, ())):
+            queue.put_nowait(record)
+
+    async def subscribe(self, run_id: str) -> AsyncIterator[BenchmarkEvent]:
+        """Yield past events first, then live events until the run terminates."""
+        queue: asyncio.Queue[BenchmarkEvent | None] = asyncio.Queue()
+        self._subscribers[run_id].add(queue)
+        try:
+            for event in list(self._history.get(run_id, ())):
+                yield event
+                if event.event in TERMINAL_EVENTS:
+                    return
+            while True:
+                event = await queue.get()
+                if event is None:
+                    return
+                yield event
+                if event.event in TERMINAL_EVENTS:
+                    return
+        finally:
+            self._subscribers[run_id].discard(queue)
+
+    async def event_stream(self, run_id: str) -> AsyncIterator[str]:
+        """Serialize benchmark events as Server-Sent Events."""
+        async for event in self.subscribe(run_id):
+            yield event.to_sse()
+
+    async def _execute(
+        self,
+        run_id: str,
+        models: Sequence[DiscoveredModel],
+        tasks: Sequence[BenchmarkTask],
+    ) -> None:
+        summary: dict[str, Any] = {
+            "models_total": len(models),
+            "models_completed": 0,
+            "tasks_total": 0,
+            "tasks_passed": 0,
+            "score_sum": 0.0,
+            "average_score": 0.0,
+            "errors": [],
+        }
+        error: str | None = None
+        try:
+            for model in models:
+                if self._cancelled(run_id):
+                    break
+                await self._emit(
+                    run_id,
+                    "model_loading",
+                    {
+                        "model_id": model.id,
+                        "display_name": model.display_name,
+                        "provider": model.provider,
+                    },
+                )
+                try:
+                    load_time_ms = await self.lifecycle_manager.load_model(
+                        model.provider, model.model_key
+                    )
+                    await self._emit(
+                        run_id,
+                        "model_loaded",
+                        {
+                            "model_id": model.id,
+                            "provider": model.provider,
+                            "load_time_ms": load_time_ms,
+                        },
+                    )
+                    for task in tasks:
+                        if self._cancelled(run_id):
+                            break
+                        await self._run_task(
+                            run_id, model, task, load_time_ms, summary
+                        )
+                    summary["models_completed"] += 1
+                except Exception as exc:  # One model must not abort the whole run.
+                    message = f"{model.id}: {exc}"
+                    summary["errors"].append(message)
+                    await self._emit(
+                        run_id, "model_error", {"model_id": model.id, "error": str(exc)}
+                    )
+                finally:
+                    await self._emit(
+                        run_id,
+                        "model_unloading",
+                        {"model_id": model.id, "provider": model.provider},
+                    )
+                    clean = False
+                    unload_error: str | None = None
+                    try:
+                        await self.lifecycle_manager.unload_all()
+                        clean = (await self.lifecycle_manager.get_loaded_models()).clean
+                    except Exception as exc:
+                        unload_error = str(exc)
+                        summary["errors"].append(f"{model.id} unload: {exc}")
+                    await self._emit(
+                        run_id,
+                        "model_unloaded",
+                        {"model_id": model.id, "clean": clean, "error": unload_error},
+                    )
+        except Exception as exc:
+            error = str(exc)
+        finally:
+            if summary["tasks_total"]:
+                summary["average_score"] = round(
+                    summary["score_sum"] / summary["tasks_total"], 2
+                )
+            status = "cancelled" if self._cancelled(run_id) else "completed"
+            if error is not None:
+                status = "failed"
+            await self.database.update_run(
+                run_id,
+                status=status,
+                finished_at=datetime.now().astimezone().isoformat(),
+                summary_json=json.dumps(summary),
+                error=error,
+            )
+            await self._emit(
+                run_id,
+                "run_cancelled"
+                if status == "cancelled"
+                else "run_failed"
+                if status == "failed"
+                else "run_completed",
+                {"status": status, "summary": summary, "error": error},
+            )
+            async with self._lock:
+                if self._active_run_id == run_id:
+                    self._active_run_id = None
+            self._cancel_requested.discard(run_id)
+            for queue in list(self._subscribers.get(run_id, ())):
+                queue.put_nowait(None)
+
+    async def _run_task(
+        self,
+        run_id: str,
+        model: DiscoveredModel,
+        task: BenchmarkTask,
+        load_time_ms: float | None,
+        summary: dict[str, Any],
+    ) -> None:
+        await self._emit(
+            run_id,
+            "task_started",
+            {
+                "model_id": model.id,
+                "suite_id": task.suite_id,
+                "task_id": task.id,
+                "title": task.title,
+            },
+        )
+        sampler = HardwareSampler(
+            interval_sec=0.5,
+            database=self.database,
+            run_id=run_id,
+            model_id=model.id,
+            task_id=task.id,
+        )
+        tool_trace: list[dict[str, Any]] = []
+        environment: ToolEnvironment | None = None
+        results: list[InferenceResult] = []
+        output = ""
+        task_error: str | None = None
+        sampler.start()
+        try:
+            if task.uses_tools:
+                output, tool_trace, environment, results = await self._run_tool_task(
+                    model, task
+                )
+            else:
+                messages = [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a careful engineer. Follow the task exactly, "
+                            "answer in English, and preserve all required formatting."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": task.prompt
+                        + (f"\n\nFIXTURE:\n{task.fixture}" if task.fixture else ""),
+                    },
+                ]
+                result = await self.inference.stream(model, messages)
+                results = [result]
+                output = result.text
+        except Exception as exc:
+            task_error = str(exc)
+        finally:
+            await sampler.stop()
+        telemetry = sampler.summary()
+        score = 0.0
+        max_score = 0.0
+        passed = False
+        breakdown: dict[str, Any] = {}
+        if task_error is None:
+            evaluation = evaluate(task, output, tool_trace, environment)
+            score, max_score, passed, breakdown = evaluation
+
+        prompt_tokens = sum(result.prompt_tokens for result in results)
+        completion_tokens = sum(result.completion_tokens for result in results)
+        ttft_ms = next(
+            (result.ttft_ms for result in results if result.ttft_ms > 0), 0.0
+        )
+        duration_ms = sum(result.duration_ms for result in results)
+        tokens_per_sec = (
+            round(completion_tokens / (duration_ms / 1000.0), 2)
+            if duration_ms > 0
+            else 0.0
+        )
+        row = {
+            "run_id": run_id,
+            "model_id": model.id,
+            "provider": model.provider,
+            "model_key": model.model_key,
+            "suite_id": task.suite_id,
+            "task_id": task.id,
+            "task_title": task.title,
+            "category": task.category,
+            "status": "failed" if task_error else "completed",
+            "score": score,
+            "max_score": max_score,
+            "passed": int(passed),
+            "load_time_ms": load_time_ms,
+            "ttft_ms": ttft_ms,
+            "duration_ms": duration_ms,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "tokens_per_sec": tokens_per_sec,
+            "peak_ram_mb": telemetry["peak_ram_mb"],
+            "peak_vram_mb": telemetry["peak_vram_mb"],
+            "avg_cpu_percent": telemetry["avg_cpu_percent"],
+            "avg_gpu_util_percent": telemetry["avg_gpu_util_percent"],
+            "raw_output": output,
+            "tool_trace_json": json.dumps(tool_trace, ensure_ascii=False),
+            "score_breakdown_json": json.dumps(breakdown, ensure_ascii=False),
+            "error": task_error,
+            "created_at": datetime.now().astimezone().isoformat(),
+        }
+        await self.database.insert_task_result(row)
+        summary["tasks_total"] += 1
+        summary["tasks_passed"] += int(passed)
+        summary["score_sum"] += score
+        await self._emit(
+            run_id,
+            "task_completed",
+            {
+                "model_id": model.id,
+                "task_id": task.id,
+                "score": score,
+                "max_score": max_score,
+                "passed": passed,
+                "status": row["status"],
+                "error": task_error,
+            },
+        )
+
+    async def _run_tool_task(
+        self, model: DiscoveredModel, task: BenchmarkTask
+    ) -> tuple[
+        str,
+        list[dict[str, Any]],
+        ToolEnvironment,
+        list[InferenceResult],
+    ]:
+        environment = self._environment_factories[task.tool_env]()
+        available = {
+            schema["function"]["name"]: schema
+            for schema in environment.tools
+            if schema["function"]["name"] in set(task.tools)
+        }
+        tools = list(available.values())
+        messages: list[dict[str, Any]] = [
+            {
+                "role": "system",
+                "content": (
+                    "You are completing a benchmark task in English. Use the supplied "
+                    "tools with valid JSON arguments, ground every figure in tool "
+                    "results, and recover from tool errors by reading their hints. "
+                    "When all required information is available, stop calling tools "
+                    "and give a complete final answer."
+                ),
+            },
+            {"role": "user", "content": task.prompt},
+        ]
+        trace: list[dict[str, Any]] = []
+        results: list[InferenceResult] = []
+        final_text = ""
+        for turn in range(task.max_turns):
+            result = await self.inference.stream(model, messages, tools)
+            results.append(result)
+            final_text = result.text
+            if not result.tool_calls:
+                break
+            function_calls: list[dict[str, Any]] = []
+            tool_messages: list[dict[str, Any]] = []
+            for index, call in enumerate(result.tool_calls):
+                name = str(call.get("name", ""))
+                arguments = call.get("arguments") or {}
+                call_id = f"call_{turn}_{index}"
+                tool_result = await environment.execute(name, arguments)
+                trace.append(
+                    {
+                        "turn": turn,
+                        "tool": name,
+                        "arguments": arguments,
+                        "result": tool_result,
+                    }
+                )
+                function_calls.append(
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps(arguments),
+                        },
+                    }
+                )
+                tool_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": name,
+                        "content": json.dumps(tool_result, ensure_ascii=False),
+                    }
+                )
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": result.text or "",
+                    "tool_calls": function_calls,
+                }
+            )
+            messages.extend(tool_messages)
+        return final_text, trace, environment, results
+
+    async def get_run(self, run_id: str) -> dict[str, Any] | None:
+        return await self.database.get_run(run_id)
+
+    async def list_runs(self, limit: int = 100) -> list[dict[str, Any]]:
+        return await self.database.list_runs(limit)
+
+    async def get_task_results(self, run_id: str) -> list[dict[str, Any]]:
+        return await self.database.get_run_task_results(run_id)
+
+
+benchmark_runner = BenchmarkRunner()

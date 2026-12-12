@@ -1,0 +1,184 @@
+"""Pydantic v2 models shared by the services and the HTTP API."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+ProviderType = Literal["ollama", "lmstudio"]
+
+
+class DiscoveredModel(BaseModel):
+    """A model reported by one of the two local inference providers."""
+
+    id: str
+    provider: ProviderType
+    model_key: str
+    display_name: str
+    model_type: Literal["llm", "embedding"]
+    params: str | None = None
+    quantization: str | None = None
+    architecture: str | None = None
+    size_bytes: int | None = None
+    max_context_length: int | None = None
+    trained_for_tool_use: bool | None = None
+    vision: bool = False
+    is_loaded: bool = False
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class HardwareSnapshot(BaseModel):
+    """A point-in-time view of host CPU, RAM, and NVIDIA GPU utilization."""
+
+    timestamp: str
+    cpu_percent: float
+    cpu_freq_mhz: float | None = None
+    cpu_cores: int
+    ram_total_mb: float
+    ram_used_mb: float
+    ram_available_mb: float
+    ram_percent: float
+    gpu_available: bool = False
+    gpu_name: str | None = None
+    vram_total_mb: float | None = None
+    vram_used_mb: float | None = None
+    vram_percent: float | None = None
+    gpu_util_percent: float | None = None
+    gpu_temp_c: float | None = None
+
+
+class ProviderStatus(BaseModel):
+    """Reachability and discovery details for a single provider."""
+
+    reachable: bool
+    model_count: int = 0
+    source: str = "unknown"
+    error: str | None = None
+
+
+class ModelActionRequest(BaseModel):
+    """Request body for load and unload operations."""
+
+    provider: ProviderType
+    model_key: str = Field(min_length=1)
+
+
+class LifecycleStatus(BaseModel):
+    """Currently resident models and whether the inference memory is clean."""
+
+    loaded_ollama: list[str] = Field(default_factory=list)
+    loaded_lmstudio: list[str] = Field(default_factory=list)
+    clean: bool = True
+
+
+class ModelActionResponse(BaseModel):
+    """Result of a load, unload, or unload-all operation."""
+
+    provider: ProviderType | None = None
+    model_key: str | None = None
+    action: str
+    success: bool
+    load_time_ms: float | None = None
+    lifecycle: LifecycleStatus
+    error: str | None = None
+
+
+class HealthResponse(BaseModel):
+    """Basic service health payload."""
+
+    status: str = "ok"
+    service: str = "local-llm-benchmark-backend"
+    timestamp: str = Field(default_factory=lambda: datetime.now().astimezone().isoformat())
+
+
+class BenchmarkTaskInfo(BaseModel):
+    """Public description of one fixed benchmark task."""
+
+    id: str
+    title: str
+    category: str
+    uses_tools: bool
+    tool_env: str
+
+
+class BenchmarkSuiteInfo(BaseModel):
+    """Public description of one fixed benchmark suite."""
+
+    id: str
+    title: str
+    description: str
+    task_count: int
+    tasks: list[BenchmarkTaskInfo]
+
+
+class BenchmarkSuiteListResponse(BaseModel):
+    """All available suites and the total number of fixed tasks."""
+
+    suites: list[BenchmarkSuiteInfo]
+    total_tasks: int
+
+
+class BenchmarkRunCreate(BaseModel):
+    """Request body for starting a benchmark run."""
+
+    mode: Literal["full", "custom"] = "full"
+    model_ids: list[str] = Field(default_factory=list)
+    suite_ids: list[str] = Field(default_factory=list)
+
+
+class BenchmarkRunSummary(BaseModel):
+    """A benchmark run as returned by the API."""
+
+    id: str
+    created_at: str
+    finished_at: str | None = None
+    status: str
+    mode: str
+    selected_models: list[str] = Field(default_factory=list)
+    selected_suites: list[str] = Field(default_factory=list)
+    summary: dict[str, Any] | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "BenchmarkRunSummary":
+        """Decode the JSON columns of a database row."""
+        return cls(
+            id=str(row["id"]),
+            created_at=str(row["created_at"]),
+            finished_at=row.get("finished_at"),
+            status=str(row["status"]),
+            mode=str(row["mode"]),
+            selected_models=json.loads(row.get("selected_models_json") or "[]"),
+            selected_suites=json.loads(row.get("selected_suites_json") or "[]"),
+            summary=json.loads(row["summary_json"]) if row.get("summary_json") else None,
+            error=row.get("error"),
+        )
+
+
+class LeaderboardResponse(BaseModel):
+    """Category winners and per-model usage recommendations."""
+
+    generated_at: str
+    model_count: int
+    task_count: int
+    winners: dict[str, Any]
+    profiles: list[dict[str, Any]]
+
+
+class BenchmarkRunDetail(BenchmarkRunSummary):
+    """A run with its task results and a report derived from those results."""
+
+    task_results: list[dict[str, Any]] = Field(default_factory=list)
+    report: LeaderboardResponse | None = None
+
+
+class BenchmarkCancelResponse(BaseModel):
+    """Result of a cooperative cancellation request."""
+
+    run_id: str
+    cancelled: bool
+    message: str
