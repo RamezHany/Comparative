@@ -1,10 +1,12 @@
-# Local LLM Benchmark & Comparison Tool
+<p align="center"><img src="assets/banner.svg" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Console" width="100%" /></p>
+
+# LocalBench — Local LLM Benchmark & Comparison Tool
 
 Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eight fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
-Live GitHub Pages landing page: [ramezhany.github.io/Comparative](https://ramezhany.github.io/Comparative/).
+Live GitHub Pages landing page: [ramezhany.github.io/LocalBench](https://ramezhany.github.io/LocalBench/).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
@@ -151,7 +153,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 
 ## Project Naming & GitHub Topics
 
-The repository is named **Comparative** to reflect its purpose: comparing local models on a single machine. Suggested GitHub topics for discovery are `ollama`, `lm-studio`, `local-llm`, `llm-benchmark`, `model-comparison`, `hardware-telemetry`, `fastapi`, `nextjs`, `mcp`, and `system1`.
+The repository is named **LocalBench** to reflect its purpose: benchmarking local models on a single machine. GitHub topics: `local-llm`, `ollama`, `lm-studio`, `llm-benchmark`, `llm-evaluation`, `system-1`, `tev1`, `mcp`, `gpu-telemetry`, `fastapi`, `nextjs`, `gguf`, `ai-tools`, `open-source`.
 
 ## Verification
 
