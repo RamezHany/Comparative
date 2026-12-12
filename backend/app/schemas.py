@@ -72,6 +72,7 @@ class LifecycleStatus(BaseModel):
 
     loaded_ollama: list[str] = Field(default_factory=list)
     loaded_lmstudio: list[str] = Field(default_factory=list)
+    unreachable_providers: list[str] = Field(default_factory=list)
     clean: bool = True
 
 
