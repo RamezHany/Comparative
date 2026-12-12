@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/banner.svg" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Console" width="100%" /></p>
+<p align="center"><img src="assets/banner.svg" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Dashboard for Ollama & LM Studio" width="100%" /></p>
 
-# LocalBench — Local LLM Benchmark & Comparison Tool
+# LocalBench
 
 Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eight fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
@@ -153,7 +153,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/health
 
 ## Project Naming & GitHub Topics
 
-The repository is named **LocalBench** to reflect its purpose: benchmarking local models on a single machine. GitHub topics: `local-llm`, `ollama`, `lm-studio`, `llm-benchmark`, `llm-evaluation`, `system-1`, `tev1`, `mcp`, `gpu-telemetry`, `fastapi`, `nextjs`, `gguf`, `ai-tools`, `open-source`.
+The repository is named **LocalBench** to reflect its purpose: benchmarking local models on a single machine. GitHub topics: `local-llm`, `llm-benchmark`, `llm-evaluation`, `system-1`, `decision-models`, `system-2`, `ollama`, `lm-studio`, `gguf`, `mcp`, `gpu-telemetry`, `fastapi`, `nextjs`, `ai-tools`, `open-source`.
 
 ## Verification
 
