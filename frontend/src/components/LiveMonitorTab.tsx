@@ -442,7 +442,7 @@ export default function LiveMonitorTab({
           </p>
         ) : null}
         {connection === "lost" ? (
-          <p className="px-4 pt-3 text-xs text-warning">
+          <p role="status" className="px-4 pt-3 text-xs text-warning">
             The event stream dropped. Check the backend connection; it will reconnect automatically.
           </p>
         ) : null}
@@ -521,7 +521,19 @@ export default function LiveMonitorTab({
                   / {totalTasks || "–"} tasks
                 </span>
               </div>
-              <Meter value={progress} tone={terminal ? "good" : "accent"} className="mt-3 h-2" />
+              <p role="status" className="sr-only">
+                {totalTasks > 0
+                  ? terminal
+                    ? `Run ${activeRun?.status ?? "finished"}. ${completedCount} of ${totalTasks} tasks completed.`
+                    : `${completedCount} of ${totalTasks} tasks completed.`
+                  : "Awaiting run configuration."}
+              </p>
+              <Meter
+                value={progress}
+                label="Run task progress"
+                tone={terminal ? "good" : "accent"}
+                className="mt-3 h-2"
+              />
               <p className="mt-2 font-mono text-[11px] text-muted tabular-nums">
                 {totalTasks > 0 ? percent(progress) : "Awaiting run configuration"}
               </p>
@@ -545,7 +557,7 @@ export default function LiveMonitorTab({
                 ) : (
                   events.map((event, index) => (
                     <div key={`${event.timestamp}-${index}`} className="flex gap-2 border-b border-line/60 py-1 last:border-0">
-                      <span className="shrink-0 text-muted/70">{timeOf(event.timestamp)}</span>
+                      <span className="shrink-0 text-muted">{timeOf(event.timestamp)}</span>
                       <span
                         className={`shrink-0 ${
                           TERMINAL_EVENTS.has(event.event)
@@ -593,7 +605,12 @@ export default function LiveMonitorTab({
                     <span className="text-xs font-normal text-muted"> / {num(card.maxScore, 0)}</span>
                   </span>
                   {card.maxScore > 0 ? (
-                    <Meter value={(card.score / card.maxScore) * 100} tone={card.passed ? "good" : "warn"} className="max-w-24" />
+                    <Meter
+                      value={(card.score / card.maxScore) * 100}
+                      label={`${taskTitles[card.taskId] ?? card.taskId} score for ${card.modelId}`}
+                      tone={card.passed ? "good" : "warn"}
+                      className="max-w-24"
+                    />
                   ) : null}
                 </div>
                 {card.error ? (

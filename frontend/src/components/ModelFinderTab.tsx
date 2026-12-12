@@ -421,7 +421,7 @@ export default function ModelFinderTab({
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search models, e.g. qwen2.5-coder"
               aria-label="Search LM Studio GGUF models"
-              className={`min-w-56 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted/60 ${focusRing}`}
+              className={`min-w-56 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted ${focusRing}`}
             />
             <Button type="submit" size="sm" busy={searchLoading}>
               Search Models
@@ -516,7 +516,7 @@ export default function ModelFinderTab({
                   </div>
                   {result.tags.length > 0 ? (
                     <p
-                      className="mt-2 truncate font-mono text-[10px] text-muted/70"
+                      className="mt-2 truncate font-mono text-[10px] text-muted"
                       title={result.tags.join(", ")}
                     >
                       {result.tags.join(" · ")}

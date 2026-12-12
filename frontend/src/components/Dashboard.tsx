@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   API_BASE,
   getActiveRun,
@@ -52,6 +52,7 @@ export default function Dashboard() {
   const [refreshToken, setRefreshToken] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const activeRunChecked = useRef(false);
+  const tabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -115,17 +116,43 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, [checkHealth]);
 
-  const handleRunStarted = useCallback((runId: string) => {
-    setActiveRunSnapshot(null);
-    setActiveEvents([]);
-    setActiveRunId(runId);
-    setActiveTab("live");
+  const selectTab = useCallback((key: TabKey) => {
+    setActiveTab(key);
+    tabRefs.current[key]?.focus();
   }, []);
 
-  const handleViewReport = useCallback((runId: string) => {
-    setComparisonRunId(runId);
-    setActiveTab("comparison");
-  }, []);
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, key: TabKey) => {
+      const index = TABS.findIndex((tab) => tab.key === key);
+      let next: number | null = null;
+      if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
+      else if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = TABS.length - 1;
+      if (next === null) return;
+      event.preventDefault();
+      selectTab(TABS[next].key);
+    },
+    [selectTab],
+  );
+
+  const handleRunStarted = useCallback(
+    (runId: string) => {
+      setActiveRunSnapshot(null);
+      setActiveEvents([]);
+      setActiveRunId(runId);
+      selectTab("live");
+    },
+    [selectTab],
+  );
+
+  const handleViewReport = useCallback(
+    (runId: string) => {
+      setComparisonRunId(runId);
+      selectTab("comparison");
+    },
+    [selectTab],
+  );
 
   const refreshAll = useCallback(() => {
     setRefreshToken((value) => value + 1);
@@ -169,7 +196,16 @@ export default function Dashboard() {
   const snapshotMatches = activeRunSnapshot?.id === activeRunId;
 
   return (
-    <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-3 py-4 sm:px-5 lg:px-8">
+    <main
+      id="dashboard-root"
+      className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-3 py-4 sm:px-5 lg:px-8"
+    >
+      <a
+        href="#dashboard-panel"
+        className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-3 focus:py-2 focus:text-sm focus:text-ink ${focusRing}`}
+      >
+        Skip to dashboard content
+      </a>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] font-semibold tracking-[0.25em] text-accent uppercase">
@@ -193,7 +229,7 @@ export default function Dashboard() {
                 ? "Backend online"
                 : "Backend offline"}
           </span>
-          <span className="hidden font-mono text-[10px] text-muted/60 sm:inline">
+          <span className="hidden font-mono text-[10px] text-muted sm:inline">
             {API_BASE}
           </span>
           {auth.auth_enabled ? (
@@ -239,18 +275,27 @@ export default function Dashboard() {
 
       <HardwareStrip onModelsChanged={refreshAll} refreshToken={refreshToken} />
 
-      <nav aria-label="Dashboard sections" className="flex flex-wrap gap-1 border-b border-line pb-px">
+      <div
+        role="tablist"
+        aria-label="Dashboard sections"
+        className="flex flex-wrap gap-1 border-b border-line pb-px"
+      >
         {TABS.map((tab) => {
           const selected = activeTab === tab.key;
           return (
             <button
               key={tab.key}
+              ref={(node) => {
+                tabRefs.current[tab.key] = node;
+              }}
               type="button"
               role="tab"
               id={`tab-${tab.key}`}
               aria-selected={selected}
-              aria-controls={`panel-${tab.key}`}
+              aria-controls="dashboard-panel"
+              tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.key)}
+              onKeyDown={(event) => handleTabKeyDown(event, tab.key)}
               className={`relative -mb-px rounded-t-md border-b-2 px-3 py-2 text-left text-xs font-semibold transition-colors ${focusRing} ${
                 selected
                   ? "border-accent bg-elevated/60 text-ink"
@@ -258,7 +303,7 @@ export default function Dashboard() {
               }`}
             >
               <span className="block">{tab.label}</span>
-              <span className="mt-0.5 hidden text-[10px] font-normal text-muted/70 sm:block">
+              <span className="mt-0.5 hidden text-[10px] font-normal text-muted sm:block">
                 {tab.caption}
               </span>
               {tab.key === "live" && activeRunId ? (
@@ -267,12 +312,13 @@ export default function Dashboard() {
             </button>
           );
         })}
-      </nav>
+      </div>
 
       <div
         role="tabpanel"
-        id={`panel-${activeTab}`}
+        id="dashboard-panel"
         aria-labelledby={`tab-${activeTab}`}
+        tabIndex={-1}
         className="min-w-0"
       >
         {activeTab === "models" ? (
@@ -314,7 +360,7 @@ export default function Dashboard() {
         ) : null}
       </div>
 
-      <footer className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-3 font-mono text-[10px] text-muted/70">
+      <footer className="mt-2 flex flex-wrap justify-between gap-2 border-t border-line pt-3 font-mono text-[10px] text-muted">
         <span>AI Local Bench · English UI</span>
         <span>Telemetry refreshes every 2 s while live polling is enabled.</span>
       </footer>

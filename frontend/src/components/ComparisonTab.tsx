@@ -252,6 +252,9 @@ export default function ComparisonTab({
             />
             <div className="max-w-full overflow-x-auto">
               <table className="w-full min-w-[1650px] border-collapse text-xs">
+                <caption className="sr-only">
+                  Category score and performance matrix for all compared models. Higher bars are better.
+                </caption>
                 <thead>
                   <tr className="bg-elevated/60 text-left">
                     <th scope="col" className="sticky left-0 z-10 bg-elevated px-4 py-2 font-semibold text-muted uppercase">
@@ -300,7 +303,12 @@ export default function ComparisonTab({
                             key={key}
                             className={`px-3 py-2 ${key === FIRST_SYSTEM1_KEY ? "border-l border-accent/30" : ""}`}
                           >
-                            <ComparisonCell value={value} display={num(value, 1)} max={columnMax[key]} />
+                            <ComparisonCell
+                              value={value}
+                              display={num(value, 1)}
+                              max={columnMax[key]}
+                              label={`${categoryLabel(key)} score for ${profile.display_name}`}
+                            />
                           </td>
                         );
                       })}
@@ -309,6 +317,7 @@ export default function ComparisonTab({
                           value={profile.avg_tokens_per_sec}
                           display={num(profile.avg_tokens_per_sec, 1)}
                           max={columnMax.speed}
+                          label={`Tokens per second for ${profile.display_name}`}
                         />
                       </td>
                       <td className="px-3 py-2">
@@ -316,6 +325,7 @@ export default function ComparisonTab({
                           value={profile.avg_ttft_ms}
                           display={`${num(profile.avg_ttft_ms, 0)} ms`}
                           max={columnMax.latency}
+                          label={`Time to first token for ${profile.display_name}`}
                           invert
                         />
                       </td>
@@ -324,6 +334,7 @@ export default function ComparisonTab({
                           value={profile.peak_vram_mb}
                           display={num(profile.peak_vram_mb, 0)}
                           max={columnMax.memory}
+                          label={`Peak VRAM for ${profile.display_name}`}
                           invert
                         />
                       </td>
@@ -343,11 +354,13 @@ function ComparisonCell({
   value,
   display,
   max,
+  label,
   invert = false,
 }: {
   value: number;
   display: string;
   max: number;
+  label: string;
   invert?: boolean;
 }) {
   const normalized =
@@ -360,7 +373,7 @@ function ComparisonCell({
   return (
     <div>
       <span className="block font-mono text-[11px] tabular-nums text-ink">{display}</span>
-      <Meter value={normalized} tone={tone} className="mt-1 h-1" />
+      <Meter value={normalized} label={label} tone={tone} className="mt-1 h-1" />
     </div>
   );
 }

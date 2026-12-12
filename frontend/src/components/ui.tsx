@@ -94,10 +94,12 @@ export function StatusDot({ tone = "neutral" }: { tone?: Tone }) {
 
 export function Meter({
   value,
+  label,
   tone = "accent",
   className = "",
 }: {
   value: number;
+  label: string;
   tone?: Tone | "accent";
   className?: string;
 }) {
@@ -106,6 +108,7 @@ export function Meter({
   return (
     <div
       role="meter"
+      aria-label={label}
       aria-valuenow={Math.round(clamped)}
       aria-valuemin={0}
       aria-valuemax={100}

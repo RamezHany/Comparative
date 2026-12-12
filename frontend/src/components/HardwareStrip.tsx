@@ -96,6 +96,7 @@ export default function HardwareStrip({
         </div>
         <button
           type="button"
+          aria-label="Live telemetry polling"
           aria-pressed={live}
           onClick={() => setLive((value) => !value)}
           className={`inline-flex items-center gap-1.5 rounded border border-line px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-muted transition-colors hover:text-ink ${focusRing}`}
@@ -123,6 +124,7 @@ export default function HardwareStrip({
           </div>
           <Meter
             value={clampPercent(snapshot?.cpu_percent)}
+            label="CPU usage percentage"
             tone={snapshot && snapshot.cpu_percent > 85 ? "warn" : "accent"}
             className="mt-2"
           />
@@ -150,7 +152,12 @@ export default function HardwareStrip({
                 : "–"}
             </span>
           </div>
-          <Meter value={clampPercent(snapshot?.ram_percent)} tone="accent" className="mt-2" />
+          <Meter
+            value={clampPercent(snapshot?.ram_percent)}
+            label="System RAM usage percentage"
+            tone="accent"
+            className="mt-2"
+          />
           <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
             <Metric label="Used" value={snapshot ? percent(snapshot.ram_percent) : "–"} />
             <Metric
@@ -182,6 +189,7 @@ export default function HardwareStrip({
               </p>
               <Meter
                 value={clampPercent(snapshot.vram_percent)}
+                label="GPU VRAM usage percentage"
                 tone={snapshot.vram_percent && snapshot.vram_percent > 90 ? "warn" : "accent"}
                 className="mt-2"
               />
@@ -238,7 +246,7 @@ export default function HardwareStrip({
               ))
             )}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted/70">
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
             Only one model may reside in memory at a time. Unload before manual inspection.
           </p>
           <div className="mt-3">
