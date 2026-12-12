@@ -553,3 +553,40 @@ def test_suite_contains_exact_system1_tasks_and_payloads() -> None:
         assert set(task.system1_payload["expected"]) == set(
             task.system1_payload["questions"]
         )
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_loads_decision_model_via_systemone_fallback(
+    monkeypatch: Any,
+) -> None:
+    import httpx
+    from app.services.lifecycle import ModelLifecycleManager
+
+    manager = ModelLifecycleManager()
+    calls: list[tuple[str, str, Any]] = []
+
+    async def fake_unload_all() -> None:
+        return None
+
+    async def fake_loaded_keys() -> set[str]:
+        return {"tev1:0.8b"}
+
+    async def fake_request(
+        method: str, path: str, payload: dict[str, Any] | None = None, **_kwargs: Any
+    ) -> Any:
+        calls.append((method, path, payload))
+        if path == "/api/generate":
+            req = httpx.Request("POST", "http://localhost:11434/api/generate")
+            resp = httpx.Response(
+                400, json={"error": '"tev1:0.8b" does not support generate'}, request=req
+            )
+            raise httpx.HTTPStatusError("400", request=req, response=resp)
+        return {"answers": {"ready": {"type": "noul", "noul": 0.99}}}
+
+    monkeypatch.setattr(manager, "unload_all", fake_unload_all)
+    monkeypatch.setattr(manager, "_ollama_loaded_keys", fake_loaded_keys)
+    monkeypatch.setattr(manager, "_request", fake_request)
+
+    elapsed = await manager.load_model("ollama", "tev1:0.8b", timeout_sec=5.0)
+    assert elapsed >= 0
+    assert [path for _m, path, _p in calls] == ["/api/generate", "/v1/systemone"]
