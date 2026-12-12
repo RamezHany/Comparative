@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/banner.svg" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Dashboard for Ollama & LM Studio" width="100%" /></p>
+<p align="center"><img src="assets/logo.png" alt="LocalBench — Sequential Local LLM & System 1 Benchmark Dashboard for Ollama & LM Studio" width="100%" /></p>
 
-# LocalBench
+# AI LocalBench
 
 Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on eleven fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
