@@ -6,12 +6,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Mapping
+import uuid
 
 import aiosqlite
 
 from app.config import settings
 
+# Identifies this process so a restarting worker never interrupts another
+# worker's active run.
+WORKER_ID = uuid.uuid4().hex
+_MAX_RUN_LIST = 100
+_BUSY_TIMEOUT_MS = 5000
+
 RUN_COLUMNS = (
+    "worker_id",
     "id",
     "created_at",
     "finished_at",
@@ -82,7 +90,8 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     selected_suites_json TEXT NOT NULL,
     selected_tasks_json TEXT NOT NULL DEFAULT '[]',
     summary_json TEXT,
-    error TEXT
+    error TEXT,
+    worker_id TEXT
 )
 """
 
@@ -163,6 +172,9 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         async with aiosqlite.connect(self.db_path) as connection:
             connection.row_factory = aiosqlite.Row
+            await connection.execute("PRAGMA journal_mode=WAL")
+            await connection.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+            await connection.execute("PRAGMA synchronous=NORMAL")
             yield connection
 
     async def init_db(self) -> None:
@@ -178,6 +190,10 @@ class Database:
                 await connection.execute(
                     "ALTER TABLE benchmark_runs "
                     "ADD COLUMN selected_tasks_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "worker_id" not in existing:
+                await connection.execute(
+                    "ALTER TABLE benchmark_runs ADD COLUMN worker_id TEXT"
                 )
             for statement in _CREATE_INDEXES:
                 await connection.execute(statement)
@@ -195,9 +211,11 @@ class Database:
         selected_tasks_json: str = "[]",
         summary_json: str | None = None,
         error: str | None = None,
+        worker_id: str | None = None,
     ) -> str:
         """Insert a new benchmark run and return its identifier."""
         values = (
+            worker_id,
             run_id,
             created_at,
             None,
@@ -274,7 +292,8 @@ class Database:
             return dict(row) if row is not None else None
 
     async def list_runs(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return the most recent benchmark runs, newest first."""
+        """Return the most recent benchmark runs, newest first, with a hard cap."""
+        limit = max(1, min(int(limit), _MAX_RUN_LIST))
         async with self._connect() as connection:
             cursor = await connection.execute(
                 "SELECT * FROM benchmark_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
@@ -338,9 +357,14 @@ class Database:
             return [dict(row) for row in rows]
 
     async def mark_stale_running_runs_interrupted(
-        self, finished_at: str, error_msg: str
+        self,
+        finished_at: str,
+        error_msg: str,
+        *,
+        worker_id: str | None = None,
+        stale_before: str | None = None,
     ) -> int:
-        """Close runs left in the running state by a prior server shutdown."""
+        """Close orphaned runs without touching another worker's active run."""
         async with self._connect() as connection:
             schema = await connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' "
@@ -348,10 +372,19 @@ class Database:
             )
             if await schema.fetchone() is None:
                 return 0
+            where = "status = 'running'"
+            parameters: list[Any] = [finished_at, error_msg]
+            if worker_id is not None:
+                where += " AND (worker_id = ?"
+                parameters.append(worker_id)
+                if stale_before is not None:
+                    where += " OR (worker_id IS NULL AND created_at < ?)"
+                    parameters.append(stale_before)
+                where += ")"
             cursor = await connection.execute(
                 "UPDATE benchmark_runs SET status = 'interrupted', finished_at = ?, "
-                "error = ? WHERE status = 'running'",
-                (finished_at, error_msg),
+                f"error = ? WHERE {where}",
+                parameters,
             )
             await connection.commit()
             return int(cursor.rowcount)

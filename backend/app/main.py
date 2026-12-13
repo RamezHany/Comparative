@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from app.api.finder_routes import router as finder_router
 from app.api.routes import router
 from app.config import settings
-from app.db import db, init_db
+from app.db import WORKER_ID, db, init_db
 from app.services.auth import CSRF_COOKIE_NAME
 
 
@@ -22,9 +22,12 @@ from app.services.auth import CSRF_COOKIE_NAME
 async def lifespan(_app: FastAPI):
     """Initialize storage and close runs orphaned by an earlier shutdown."""
     await init_db()
+    now = datetime.now().astimezone()
     await db.mark_stale_running_runs_interrupted(
-        finished_at=datetime.now().astimezone().isoformat(),
+        finished_at=now.isoformat(),
         error_msg="Run interrupted by server restart",
+        worker_id=WORKER_ID,
+        stale_before=(now - timedelta(hours=1)).isoformat(),
     )
     yield
 

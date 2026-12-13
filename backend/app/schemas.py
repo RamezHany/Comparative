@@ -101,8 +101,8 @@ class HealthResponse(BaseModel):
 class LoginRequest(BaseModel):
     """Credentials submitted from the login form."""
 
-    username: str = ""
-    password: str = ""
+    username: str = Field("", max_length=256)
+    password: str = Field("", max_length=1024)
 
 
 class AuthStatusResponse(BaseModel):

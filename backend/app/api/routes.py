@@ -329,7 +329,7 @@ async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSumma
     dependencies=[Depends(require_auth)],
 )
 async def list_benchmark_runs(limit: int = 100) -> list[BenchmarkRunSummary]:
-    """Return the most recent benchmark runs."""
+    """Return the most recent benchmark runs (limit clamped to 1..100)."""
     rows = await benchmark_runner.list_runs(limit)
     return [BenchmarkRunSummary.from_row(row) for row in rows]
 
