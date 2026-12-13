@@ -9,7 +9,7 @@ Everything in this repository is in English, including code, UI labels, prompts,
 ### Prerequisites
 
 - Python 3.12 or newer, with `pip`.
-- Node.js 18 or newer, with `npm`.
+- Node.js 20.19 or newer (22 LTS recommended), with `npm`.
 - Ollama running at `http://localhost:11434` with at least one LLM pulled.
 - LM Studio running at `http://localhost:1234` with the `lms` CLI available. The CLI is detected on `PATH`, then at `%USERPROFILE%\.lmstudio\bin\lms.exe`.
 - Optional: an NVIDIA GPU with `nvidia-smi` on `PATH` for GPU telemetry. GPU fields report as unavailable when it is missing.
@@ -19,7 +19,7 @@ Everything in this repository is in English, including code, UI labels, prompts,
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements-dev.txt
 ```
 
 The backend is a FastAPI application. Start it on loopback only:
@@ -60,7 +60,13 @@ From the repository root on Windows:
 .\start.ps1
 ```
 
-This starts both servers on `127.0.0.1` and stops them together. Use `.\start.ps1 -Prod` to build the frontend first and serve the production bundle.
+On Linux or macOS:
+
+```sh
+./start.sh
+```
+
+Both start the servers on `127.0.0.1` and stop them together. Use `.\start.ps1 -Prod` or `./start.sh --prod` to build the frontend first and serve the production bundle.
 
 ## Coding standards
 

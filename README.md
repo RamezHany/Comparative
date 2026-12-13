@@ -63,27 +63,37 @@ AI Local Bench is narrower than an academic harness but adds live discovery, a s
 ## Prerequisites
 
 - Python 3.12+ with `pip`.
-- Node.js 18+ and npm.
+- Node.js 20.19+ (22 LTS recommended) and npm.
 - Ollama at `http://localhost:11434` with at least one LLM pulled.
-- LM Studio at `http://localhost:1234` with the `lms` CLI available. The CLI is auto-detected on `PATH`, falling back to `%USERPROFILE%\.lmstudio\bin\lms.exe`.
+- LM Studio at `http://localhost:1234` with the `lms` CLI available. The CLI is auto-detected on `PATH`, falling back to `%USERPROFILE%\.lmstudio\bin\lms.exe` on Windows and `~/.lmstudio/bin/lms` on Linux/macOS when that file is executable.
 - Optional: an NVIDIA GPU with `nvidia-smi` on `PATH` for GPU telemetry. Without it, GPU fields report as unavailable.
 
 ## Quick Start
 
-### One-command launch (Windows PowerShell)
+### One-command launch
 
-From the repository root:
+From the repository root on Windows PowerShell:
 
 ```powershell
 .\start.ps1
 ```
 
-This starts the backend at `http://127.0.0.1:8000` and the Next.js development server at `http://127.0.0.1:3000`. Both child processes stop together when either exits or when you press Ctrl+C.
+On Linux or macOS:
+
+```sh
+./start.sh
+```
+
+This starts the backend at `http://127.0.0.1:8000` and the Next.js development server at `http://127.0.0.1:3000`. Both child processes stop together when either exits or when you press Ctrl+C. `start.sh` uses a POSIX shell and a trap; run `chmod +x start.sh` once if it is not executable.
 
 To build the frontend and serve the production bundle instead:
 
 ```powershell
 .\start.ps1 -Prod
+```
+
+```sh
+./start.sh --prod
 ```
 
 ### Manual launch
