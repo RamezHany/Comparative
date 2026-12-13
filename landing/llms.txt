@@ -1,0 +1,24 @@
+# AI Local Bench
+
+> AI Local Bench is an open-source, local-only benchmark and comparison dashboard for language models served by Ollama and LM Studio and for System 1 decision models. It runs every model through the same fixed suites and fourteen deterministic tasks, strictly one model at a time, and records scores, live hardware telemetry and CSV exports on the user's own machine. It is MIT licensed and intended for developers and researchers who need reproducible local-model comparisons without cloud inference.
+
+Canonical homepage: https://ramezhany.github.io/ai-local-bench/
+Source repository: https://github.com/RamezHany/ai-local-bench
+Author: https://ramez-hany.com
+License: MIT (https://github.com/RamezHany/ai-local-bench/blob/master/LICENSE)
+
+## Documentation
+
+- [README and quick start](https://github.com/RamezHany/ai-local-bench/blob/master/README.md): installation, launch commands, API overview and configuration.
+- [Usage guide](https://github.com/RamezHany/ai-local-bench/blob/master/docs/USAGE_GUIDE.md): dashboard walkthrough, hardware budget and model finder.
+- [Benchmarks](https://github.com/RamezHany/ai-local-bench/blob/master/docs/BENCHMARKS.md): suites, tasks, rubrics and 0-100 scoring.
+- [Architecture](https://github.com/RamezHany/ai-local-bench/blob/master/docs/ARCHITECTURE.md): components, memory lifecycle, sessions and run recovery.
+- [Code reference](https://github.com/RamezHany/ai-local-bench/blob/master/docs/CODE_REFERENCE.md): developer reference for backend and dashboard code.
+
+## Key facts
+
+- Six fixed suites and fourteen deterministic tasks; a score of 60 or above is a pass.
+- Only one model occupies inference memory at a time; unload and clean-state verification precede every load.
+- CPU, RAM and NVIDIA GPU telemetry is sampled live during each task.
+- Results and per-criterion breakdowns are stored in SQLite and exportable as CSV.
+- Everything runs on loopback; no prompts, model outputs or telemetry leave the machine.

@@ -1,0 +1,18 @@
+# AI Local Bench documentation and demo site.
+User-agent: *
+Allow: /
+
+# Generative-engine crawlers are explicitly welcome.
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://ramezhany.github.io/ai-local-bench/sitemap.xml
