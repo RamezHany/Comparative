@@ -51,6 +51,29 @@
       return ok;
     }
 
+    var status = document.getElementById("copy-status");
+    function announce(message) {
+      if (status) status.textContent = message;
+    }
+    function selectText(target) {
+      var range = document.createRange();
+      range.selectNodeContents(target);
+      var selection = window.getSelection();
+      if (!selection) return;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    function labelButton(button, text, copied, delay) {
+      if (button._copyTimer) window.clearTimeout(button._copyTimer);
+      button.textContent = text;
+      button.classList.toggle("is-copied", Boolean(copied));
+      button._copyTimer = window.setTimeout(function () {
+        button.textContent = "Copy";
+        button.classList.remove("is-copied");
+        button._copyTimer = null;
+      }, delay);
+    }
+
     document.querySelectorAll("[data-copy-target]").forEach(function (button) {
       button.addEventListener("click", function () {
         var target = document.getElementById(button.getAttribute("data-copy-target"));
@@ -58,15 +81,13 @@
         var text = target.textContent.trim();
         var done = function (ok) {
           if (!ok) {
-            button.textContent = "Select text";
+            labelButton(button, "Select text", false, 3000);
+            selectText(target);
+            announce("Copy failed. The command is selected; press Ctrl+C to copy it.");
             return;
           }
-          button.textContent = "Copied";
-          button.classList.add("is-copied");
-          window.setTimeout(function () {
-            button.textContent = "Copy";
-            button.classList.remove("is-copied");
-          }, 1600);
+          labelButton(button, "Copied", true, 1600);
+          announce("Copied to clipboard.");
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
@@ -110,13 +131,12 @@
 
     function render() {
       var gpuTarget = state.vram * 0.85;
-      var ramUsable = state.ram * 0.90;
+      var ramUsable = state.ram * 0.60;
       var combined = gpuTarget + ramUsable;
-      var total = state.vram + state.ram;
 
       readout.innerHTML =
         "<div><span>GPU target (85%)</span><b>" + gpuTarget.toFixed(1) + " GB</b></div>" +
-        "<div><span>RAM usable (90%)</span><b>" + ramUsable.toFixed(1) + " GB</b></div>" +
+        "<div><span>RAM usable (60%)</span><b>" + ramUsable.toFixed(1) + " GB</b></div>" +
         "<div><span>Combined budget</span><b>" + combined.toFixed(1) + " GB</b></div>";
 
       results.innerHTML = PROFILES.map(function (profile) {
@@ -138,14 +158,15 @@
           cssClass = "large";
           reason = "Needs about " + size.toFixed(1) + " GB but only " + combined.toFixed(1) + " GB is usable across GPU and RAM with reserve applied.";
         }
-        var width = Math.max(4, Math.min(100, Math.round((size / total) * 100)));
+        var budget = tier === "full" ? gpuTarget : combined;
+        var width = tier === "large" ? 100 : Math.max(4, Math.min(100, Math.round((size / budget) * 100)));
         return '<article class="fit-card">' +
           '<div class="fit-card-head"><div><h3>' + profile.name + '</h3>' +
           '<div class="fit-size">GGUF estimate · ~' + size.toFixed(1) + " GB</div></div>" +
           '<span class="badge badge-' + cssClass + '">' + label + '</span></div>' +
           '<div class="meter" aria-hidden="true"><div class="meter-fill ' + cssClass + '" style="width:' + width + '%"></div></div>' +
           '<p class="fit-reason">' + reason + '</p>' +
-          '<p class="fit-reason" style="color:#7f92a9">' + profile.note + '</p>' +
+          '<p class="fit-reason fit-note">' + profile.note + '</p>' +
           '</article>';
       }).join("");
     }
@@ -160,17 +181,27 @@
     var toggle = document.querySelector(".nav-toggle");
     var nav = document.getElementById("primary-nav");
     if (!toggle || !nav) return;
+    function closeMenu(restoreFocus) {
+      if (!nav.classList.contains("is-open")) return;
+      nav.classList.remove("is-open");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Open navigation menu");
+      if (restoreFocus) toggle.focus();
+    }
     toggle.addEventListener("click", function () {
       var open = nav.classList.toggle("is-open");
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
       toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
     });
     nav.querySelectorAll("a").forEach(function (link) {
-      link.addEventListener("click", function () {
-        nav.classList.remove("is-open");
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("aria-label", "Open navigation menu");
-      });
+      link.addEventListener("click", function () { closeMenu(false); });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeMenu(true);
+    });
+    document.addEventListener("click", function (event) {
+      if (event.target && event.target.closest && event.target.closest(".site-header")) return;
+      closeMenu(false);
     });
   }
 
