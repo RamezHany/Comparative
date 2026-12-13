@@ -214,6 +214,8 @@ class HardwareSampler:
         self.task_id = task_id
         self.samples: list[HardwareSnapshot] = []
         self._task: asyncio.Task[None] | None = None
+        self._record_tasks: set[asyncio.Task[None]] = set()
+        self._write_lock = asyncio.Lock()
 
     def sample(self) -> HardwareSnapshot:
         """Take a snapshot immediately and append it to the sample list."""
@@ -221,24 +223,28 @@ class HardwareSampler:
         self.samples.append(snapshot)
         if self.database is not None and self.run_id is not None and self.model_id is not None:
             with suppress(RuntimeError):
-                asyncio.get_running_loop().create_task(self._record(snapshot))
+                task = asyncio.get_running_loop().create_task(self._record(snapshot))
+                self._record_tasks.add(task)
+                task.add_done_callback(self._record_tasks.discard)
         return snapshot
 
     async def _record(self, snapshot: HardwareSnapshot) -> None:
         try:
-            await self.database.insert_telemetry_sample(
-                {
-                    "run_id": self.run_id,
-                    "model_id": self.model_id,
-                    "task_id": self.task_id,
-                    "timestamp": snapshot.timestamp,
-                    "cpu_percent": snapshot.cpu_percent,
-                    "ram_used_mb": snapshot.ram_used_mb,
-                    "vram_used_mb": snapshot.vram_used_mb,
-                    "gpu_util_percent": snapshot.gpu_util_percent,
-                    "gpu_temp_c": snapshot.gpu_temp_c,
-                }
-            )
+            # Serialize writes so concurrent samples cannot lock each other out.
+            async with self._write_lock:
+                await self.database.insert_telemetry_sample(
+                    {
+                        "run_id": self.run_id,
+                        "model_id": self.model_id,
+                        "task_id": self.task_id,
+                        "timestamp": snapshot.timestamp,
+                        "cpu_percent": snapshot.cpu_percent,
+                        "ram_used_mb": snapshot.ram_used_mb,
+                        "vram_used_mb": snapshot.vram_used_mb,
+                        "gpu_util_percent": snapshot.gpu_util_percent,
+                        "gpu_temp_c": snapshot.gpu_temp_c,
+                    }
+                )
         except Exception:  # Telemetry must never abort a benchmark task.
             logger.debug("Could not record a telemetry sample", exc_info=True)
 
@@ -260,6 +266,11 @@ class HardwareSampler:
             with suppress(asyncio.CancelledError):
                 await self._task
         self._task = None
+        for record_task in tuple(self._record_tasks):
+            record_task.cancel()
+        for record_task in tuple(self._record_tasks):
+            with suppress(asyncio.CancelledError, Exception):
+                await record_task
         return self.samples
 
     def summary(self) -> dict[str, float]:

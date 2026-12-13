@@ -16,7 +16,7 @@ from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
 from app.benchmarks.suites import SUITES, BenchmarkTask, all_tasks, select_tasks
-from app.db import Database, db
+from app.db import WORKER_ID, Database, db
 from app.schemas import (
     BenchmarkRunDetail,
     BenchmarkRunSummary,
@@ -29,6 +29,7 @@ from app.services.inference import InferenceClient, InferenceResult
 from app.services.lifecycle import ModelLifecycleManager, lifecycle_manager as global_lifecycle
 
 TERMINAL_EVENTS = frozenset({"run_completed", "run_failed", "run_cancelled"})
+_MAX_HISTORY_RUNS = 50
 
 
 class RunConflictError(RuntimeError):
@@ -128,6 +129,7 @@ class BenchmarkRunner:
                 selected_models_json=json.dumps([model.id for model in models]),
                 selected_suites_json=json.dumps(selected_suites),
                 selected_tasks_json=json.dumps(selected_tasks),
+                worker_id=WORKER_ID,
             )
             self._active_run_id = run_id
             asyncio.create_task(
@@ -198,6 +200,11 @@ class BenchmarkRunner:
             data=data,
         )
         self._history[run_id].append(record)
+        while len(self._history) > _MAX_HISTORY_RUNS:
+            oldest = next(iter(self._history))
+            if oldest == run_id:
+                break
+            del self._history[oldest]
         with suppress(Exception):
             await self.database.insert_run_event(
                 run_id=run_id,

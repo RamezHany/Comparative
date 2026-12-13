@@ -36,6 +36,8 @@ _GB = 1024 * 1024 * 1024
 _GPU_HEADROOM = 0.85
 _RAM_HEADROOM = 0.90
 _ESTIMATE_CACHE_TTL_SEC = 300.0
+_ESTIMATE_CACHE_MAX = 256
+_MAX_TRACKED_JOBS = 100
 _ESTIMATE_TIMEOUT_SEC = 6.0
 _INSTALL_TIMEOUT_SEC = 900.0
 _TAIL_LINES = 40
@@ -269,6 +271,9 @@ async def _get_lms_estimate(
     if estimate == (None, None, None):
         return None
     _estimate_cache[model_key] = (now, estimate)
+    if len(_estimate_cache) > _ESTIMATE_CACHE_MAX:
+        for stale_key in list(_estimate_cache)[: len(_estimate_cache) - _ESTIMATE_CACHE_MAX]:
+            del _estimate_cache[stale_key]
     return estimate
 
 
@@ -565,6 +570,12 @@ class InstallJobManager:
         )
         self._jobs[job_id] = job
         self._tasks[job_id] = asyncio.create_task(self._run(job_id, target))
+        if len(self._jobs) > _MAX_TRACKED_JOBS:
+            for stale_id in list(self._jobs)[: len(self._jobs) - _MAX_TRACKED_JOBS]:
+                task = self._tasks.pop(stale_id, None)
+                if task is not None and not task.done():
+                    task.cancel()
+                self._jobs.pop(stale_id, None)
         return job.model_copy(deep=True)
 
     def get_job(self, job_id: str) -> FinderInstallJob | None:
@@ -623,8 +634,9 @@ class InstallJobManager:
         task = self._tasks.get(job_id)
         if task is None:
             return None
-        with suppress(asyncio.CancelledError):
-            await task
+        # Cancellation of the waiting caller must propagate; job failures are
+        # recorded in job.status by _run() itself.
+        await task
         return self.get_job(job_id)
 
 
