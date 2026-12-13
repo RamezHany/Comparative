@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getRunCsvUrl,
   getRunDetail,
@@ -52,6 +52,7 @@ export default function HistoryTab({
   const [task, setTask] = useState<TaskResultRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const selectionRequest = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,16 +74,20 @@ export default function HistoryTab({
   }, [refreshToken]);
 
   const selectRun = (runId: string) => {
+    const requestId = ++selectionRequest.current;
     setSelectedId(runId);
     setDetail(null);
+    setTask(null);
     setLoading(true);
     setError(null);
     void getRunDetail(runId)
       .then((result) => {
+        if (requestId !== selectionRequest.current) return;
         setDetail(result);
         setLoading(false);
       })
       .catch((err: unknown) => {
+        if (requestId !== selectionRequest.current) return;
         setError(err instanceof Error ? err.message : "Unable to load run detail.");
         setLoading(false);
       });
@@ -117,7 +122,16 @@ export default function HistoryTab({
             message="Start a benchmark from Benchmark & Models. Completed runs and their task traces will appear here."
           />
         ) : (
-          <div className="max-w-full overflow-x-auto">
+          <>
+          <p className="mb-2 text-[11px] text-muted md:hidden">
+            Swipe sideways to see all run columns.
+          </p>
+          <div
+            className="max-w-full overflow-x-auto"
+            role="region"
+            aria-label="Run history, horizontally scrollable"
+            tabIndex={0}
+          >
             <table className="w-full min-w-[900px] border-collapse text-xs">
               <caption className="sr-only">Recorded benchmark runs with scores, status, and export actions.</caption>
               <thead>
@@ -178,6 +192,7 @@ export default function HistoryTab({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
 
@@ -199,7 +214,16 @@ export default function HistoryTab({
           {loading ? (
             <p className="px-4 py-6 text-xs text-muted">Loading run detail…</p>
           ) : detail && detail.task_results.length ? (
-            <div className="max-w-full overflow-x-auto">
+            <>
+            <p className="mb-2 text-[11px] text-muted md:hidden">
+              Swipe sideways to see all task columns.
+            </p>
+            <div
+              className="max-w-full overflow-x-auto"
+              role="region"
+              aria-label="Selected run task results, horizontally scrollable"
+              tabIndex={0}
+            >
               <table className="w-full min-w-[1000px] border-collapse text-xs">
                 <caption className="sr-only">Task results for the selected benchmark run. Activate a row to inspect its full trace.</caption>
                 <thead>
@@ -244,6 +268,7 @@ export default function HistoryTab({
                 </tbody>
               </table>
             </div>
+            </>
           ) : (
             <EmptyState
               title="No task results in this run"

@@ -245,13 +245,16 @@ export default function LiveMonitorTab({
         );
       }
 
-      if (runDetail && runDetail.status !== "running") {
+      const terminalRun = Boolean(runDetail && runDetail.status !== "running");
+      if (terminalRun) {
         setPhaseIndex(4);
         setTerminal(true);
         setConnection("idle");
-        return;
       }
 
+      // The backend replays persisted events to every subscriber, including
+      // terminal runs. Subscribe here too so selecting a finished run shows its
+      // full lifecycle history instead of an empty feed.
       closeStream = subscribeRunStream(
         runId,
         (event) => {
@@ -325,7 +328,7 @@ export default function LiveMonitorTab({
             break;
         }
         },
-        () => setConnection("lost"),
+        () => setConnection((current) => (current === "idle" ? current : "lost")),
       );
     });
 

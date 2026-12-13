@@ -156,7 +156,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
     );
   }
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError("The backend returned a malformed response.", response.status);
+  }
 }
 
 function postJson<T>(path: string, body?: unknown): Promise<T> {
