@@ -551,7 +551,9 @@ class BenchmarkRunner:
                 name = str(call.get("name", ""))
                 arguments = call.get("arguments") or {}
                 call_id = f"call_{turn}_{index}"
-                tool_result = await environment.execute(name, arguments)
+                tool_result = await environment.execute(
+                    name, arguments, allowed=set(available)
+                )
                 trace.append(
                     {
                         "turn": turn,

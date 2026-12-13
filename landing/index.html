@@ -260,6 +260,7 @@
               <div class="tool-tags"><span>ga_get_traffic_overview</span><span>ga_get_landing_pages</span><span>ga_get_conversion_funnel</span><span>ga_compare_periods</span></div>
               <p class="tool-label">Deterministic scoring</p>
               <ul class="criteria"><li><b>20</b> four required calls, 5 each</li><li><b>9</b> period-scoped overview and landing calls</li><li><b>8</b> both funnel devices queried</li><li><b>24</b> expected traffic, conversion and funnel figures</li><li><b>12</b> diagnosis terms</li><li><b>5</b> answer of at least 500 characters</li><li><b>12</b> numeric grounding</li></ul>
+              <p class="task-desc">Explicit maximum for this task: 90 points.</p>
             </article>
             <article class="task-card">
               <div class="task-top"><code class="task-id">seo_article_writing</code><span class="task-turns">≤ 2 turns</span></div>
@@ -288,7 +289,8 @@
               <h4>Fix a sliding-window rate limiter</h4>
               <p class="task-desc">Return one corrected Python module for a <code>SlidingWindowRateLimiter</code> with real defects. The submitted module is parsed and executed in a fresh temporary directory with <code>python -I</code> and a five-second timeout.</p>
               <p class="tool-label">Deterministic scoring</p>
-              <ul class="criteria"><li><b>0</b> if no python code block is present</li><li><b>10</b> parses without a syntax error</li><li><b>20</b> expected class and methods</li><li><b>10</b> public API preserved</li><li><b>70</b> five behavioral checks, 14 each: constructor validation, basic limit, half-open boundary, stale cleanup, retry-after</li></ul>
+              <ul class="criteria"><li><b>0</b> if no Python code block is present</li><li><b>10</b> if parsing fails (syntax-error fallback)</li><li><b>20</b> base for valid syntax</li><li><b>10</b> expected class and public API present</li><li><b>70</b> five behavioral checks, 14 each: constructor validation, basic limit, half-open boundary, stale cleanup, retry-after</li></ul>
+              <p class="task-desc">The valid-syntax path scores 20 + 10 + 70 = 100. The full rubric is in <a href="https://github.com/RamezHany/ai-local-bench/blob/master/docs/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
             </article>
             <article class="task-card">
               <div class="task-top"><code class="task-id">coding_ui_component</code><span class="task-turns">parsed</span></div>
@@ -296,6 +298,7 @@
               <p class="task-desc">Return one <code>tsx</code> block containing a complete <code>ModelComparisonCard</code> with typed props, a semantic button, ARIA attributes, a responsive grid, dark surfaces, and labeled metrics.</p>
               <p class="tool-label">Deterministic scoring</p>
               <ul class="criteria"><li><b>15</b> tsx code block present</li><li><b>10</b> typed props</li><li><b>up to 12</b> required prop names</li><li><b>5</b> component name</li><li><b>up to 16</b> distinct ARIA attributes</li><li><b>5 + 5</b> button and click handler</li><li><b>10</b> responsive breakpoint classes</li><li><b>10</b> dark surface classes</li><li><b>5</b> labeled score and token metrics</li><li><b>5</b> self-contained imports</li></ul>
+              <p class="task-desc">Includes a 15-point code-block base; explicit maximum 98 points. Accepts tsx, typescript, jsx, ts or untagged blocks and sm:/md:/lg: breakpoints.</p>
             </article>
             <article class="task-card">
               <div class="task-top"><code class="task-id">coding_architecture_plan</code><span class="task-turns">parsed</span></div>
@@ -303,6 +306,7 @@
               <p class="task-desc">Write a concrete English plan with exact SQLite <code>CREATE TABLE</code> statements, REST endpoints with status codes, a background worker, idempotency, retry intervals, and edge cases.</p>
               <p class="tool-label">Deterministic scoring</p>
               <ul class="criteria"><li><b>48</b> six named sections, 8 each</li><li><b>10</b> CREATE TABLE present</li><li><b>10</b> valid JSON example</li><li><b>12</b> numeric policy details</li><li><b>5</b> statement of the sequential guarantee</li><li><b>5</b> answer of at least 1200 characters</li></ul>
+              <p class="task-desc">Explicit maximum for this task: 90 points.</p>
             </article>
           </div>
         </div>
@@ -323,6 +327,7 @@
               <p class="task-desc">Produce exactly five distinct experiments, each with a Name, a testable Hypothesis, an Implementation scope with engineering days, a Primary KPI with baseline and target, and an Impact vs effort ranking.</p>
               <p class="tool-label">Deterministic scoring</p>
               <ul class="criteria"><li><b>20</b> five numbered items, 4 each</li><li><b>16</b> four labeled fields, 4 each</li><li><b>10</b> five distinct names</li><li><b>10</b> at least five distinctive numbers</li><li><b>10</b> at least 400 words</li><li><b>10</b> rankings 1 through 5 present</li><li><b>10</b> an engineering-day estimate</li></ul>
+              <p class="task-desc">Explicit maximum for this task: 96 points.</p>
             </article>
           </div>
         </div>
@@ -344,7 +349,7 @@
               <p class="tool-label">Required tools</p>
               <div class="tool-tags"><span>crm_lookup_customer</span><span>billing_check_invoice</span><span>db_run_readonly_query</span><span>ga_query_funnel</span><span>calendar_schedule_review</span><span>slack_post_alert</span></div>
               <p class="tool-label">Deterministic scoring</p>
-              <ul class="criteria"><li><b>30</b> six required calls, 5 each</li><li><b>5 + 5</b> correct CRM and invoice parameters</li><li><b>10</b> error recovery after a schema hint, or 6 without it</li><li><b>8</b> calendar event with datetime and attendees</li><li><b>4</b> Slack alert in the right channel</li><li><b>20</b> expected figures in the answer</li><li><b>8</b> synthesis terms</li><li><b>10</b> numeric grounding</li></ul>
+              <ul class="criteria"><li><b>30</b> six required calls, 5 each</li><li><b>5 + 5</b> correct CRM and invoice parameters</li><li><b>10</b> successful read-only query recovery (first-try success earns full points)</li><li><b>8</b> calendar event with datetime and attendees</li><li><b>4</b> Slack alert in the right channel</li><li><b>20</b> expected figures in the answer</li><li><b>8</b> synthesis terms</li><li><b>10</b> numeric grounding</li></ul>
             </article>
           </div>
         </div>
