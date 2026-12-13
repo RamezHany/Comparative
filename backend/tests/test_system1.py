@@ -293,9 +293,16 @@ async def test_system_one_chat_400_falls_back_to_native_for_undiscovered_model(
         tools: list[dict[str, Any]] | None = None,
         **_kwargs: Any,
     ) -> InferenceResult:
-        raise RuntimeError(
-            "Inference request failed with 400: "
-            '{"error": "custom-decision:1b does not support chat"}'
+        import httpx
+
+        request = httpx.Request("POST", "http://localhost:11434/api/chat")
+        response = httpx.Response(
+            400,
+            json={"error": "custom-decision:1b does not support chat"},
+            request=request,
+        )
+        raise httpx.HTTPStatusError(
+            "Chat rejected", request=request, response=response
         )
 
     monkeypatch.setattr(client, "stream", rejected_chat)
