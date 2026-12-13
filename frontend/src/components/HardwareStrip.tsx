@@ -53,10 +53,27 @@ export default function HardwareStrip({
   }, []);
 
   useEffect(() => {
-    void Promise.resolve().then(poll);
-    if (!live) return;
-    const timer = setInterval(() => void poll(), 2000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      if (timer !== undefined) clearInterval(timer);
+      if (!live || document.hidden) return;
+      void poll();
+      timer = setInterval(() => void poll(), 2000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+      } else {
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [live, poll, refreshToken]);
 
   const handleUnloadAll = async () => {

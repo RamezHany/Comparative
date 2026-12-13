@@ -174,8 +174,7 @@ export default function LiveMonitorTab({
 }: LiveMonitorTabProps) {
   const watchId = runId;
   // The event snapshot is fixed for this mount; later events arrive via SSE.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const hydrated = useMemo(() => hydrateFromEvents(initialEvents), []);
+  const [hydrated] = useState(() => hydrateFromEvents(initialEvents));
   const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
   const [suites, setSuites] = useState<BenchmarkSuiteInfo[]>([]);
   const [events, setEvents] = useState<BenchmarkEvent[]>(initialEvents);
@@ -195,6 +194,16 @@ export default function LiveMonitorTab({
   const seenEvents = useRef<Set<string>>(new Set(initialEvents.map(eventKey)));
   const seenTasks = useRef<Set<string>>(new Set());
   const feedRef = useRef<HTMLDivElement>(null);
+  const initialRunRef = useRef(initialRun);
+  const suitesRef = useRef(suites);
+
+  useEffect(() => {
+    initialRunRef.current = initialRun;
+  }, [initialRun]);
+
+  useEffect(() => {
+    suitesRef.current = suites;
+  }, [suites]);
 
   const refreshRuns = useCallback(() => {
     void listRuns()
@@ -222,8 +231,8 @@ export default function LiveMonitorTab({
         getSuites().catch(() => null),
       ]);
       if (cancelled) return;
-      const runDetail = detail ?? initialRun;
-      const availableSuites = suiteResponse?.suites ?? suites;
+      const runDetail = detail ?? initialRunRef.current;
+      const availableSuites = suiteResponse?.suites ?? suitesRef.current;
       const selectedSuites = runDetail?.selected_suites ?? [];
       const selectedTasks = runDetail?.selected_tasks ?? [];
       const relevant = selectedSuites.length
@@ -336,9 +345,8 @@ export default function LiveMonitorTab({
       cancelled = true;
       closeStream?.();
     };
-    // suites is only a fallback for detail data; re-subscribing on every suite
-    // update would drop the live feed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Fallback detail and suite data are read from refs so a parent re-render
+    // does not tear down and re-open the live event stream.
   }, [runId, refreshRuns]);
 
   useEffect(() => {

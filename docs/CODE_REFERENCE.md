@@ -504,6 +504,14 @@ Display helpers: `num`, `compact`, `integer`, `mbToGb`, `bytesToGb`, `percent`, 
 
 ---
 
+## Frontend tooling
+
+- `frontend/package.json` declares the MIT license, repository, author and `engines.node >= 20.19.0`. The lockfile root version is kept in sync with the package version.
+- Lint uses `eslint-config-next` plus the full `eslint-plugin-jsx-a11y` recommended rule set; scrollable table regions are allowed `tabIndex` so keyboard users can reach hidden columns.
+- `npm run typecheck` runs `tsc --noEmit` independently of `next build`.
+- Polling loops in the dashboard pause while `document.hidden` and refresh immediately when the tab becomes visible. Numeric formatters are cached by decimal digits.
+- TypeScript is intentionally held on the 5.x line: `eslint-config-next@16.5.1` declares a peer range of `>=4.8.4 <6.1.0`, so the TypeScript 7 major is deferred until that dependency supports it. ESLint is held on 9.x because `eslint-plugin-jsx-a11y@6.10.2` declares `eslint ^3 … ^9`; this is required for the a11y rules.
+
 ## Conventions and verification
 
 - All model identifiers, telemetry, and benchmark results come from live providers or the host; never add hardcoded model lists or fake metrics.

@@ -131,7 +131,8 @@ export default function ModelFinderTab({
     if (!pendingSignature) return;
     const ids = pendingSignature.split(",");
     let stopped = false;
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const poll = () => {
       for (const id of ids) {
         void getInstallJob(id)
           .then((job) => {
@@ -159,10 +160,27 @@ export default function ModelFinderTab({
             }));
           });
       }
-    }, 2000);
+    };
+    const start = () => {
+      if (timer !== undefined) clearInterval(timer);
+      if (document.hidden) return;
+      poll();
+      timer = setInterval(poll, 2000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+      } else {
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [pendingSignature, onModelsChanged]);
 
