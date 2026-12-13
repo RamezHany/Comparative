@@ -45,7 +45,7 @@
           <h1 id="hero-title">Know which local model<br><span class="accent-text">actually fits your machine.</span></h1>
           <p class="hero-lede">Benchmark language and System 1 decision models from Ollama and LM Studio on your own hardware. One model at a time, the same fourteen deterministic tasks every time, and results you can inspect down to a single score criterion.</p>
 
-          <div class="status-pills" aria-label="Project facts">
+          <div class="status-pills" role="group" aria-label="Project facts">
             <span class="pill"><span class="pill-dot green"></span>MIT License</span>
             <span class="pill"><span class="pill-dot cyan"></span>Ollama &amp; LM Studio</span>
             <span class="pill"><span class="pill-dot violet"></span>System 1 + System 2</span>
@@ -330,7 +330,7 @@
             <p class="section-kicker">02 / Interactive demo</p>
             <h2 id="estimator-title">Hardware-fit estimator</h2>
           </div>
-          <p class="section-intro">Pick a GPU and system-RAM configuration to see how common GGUF quantizations would be classified. This demo mirrors the headroom rules used by the live finder: keep about 15% of free VRAM and 10% of RAM in reserve.</p>
+          <p class="section-intro">Pick a GPU and system-RAM configuration to see how common GGUF quantizations would be classified. This demo mirrors the headroom rules used by the live finder: keep about 15% of free VRAM and 40% of available RAM in reserve, so the estimates use 60% of available RAM on CPU-only machines.</p>
         </div>
 
         <div class="estimator">
@@ -354,10 +354,39 @@
                 <button type="button" class="option" data-value="64" aria-pressed="false">64 GB</button>
               </div>
             </fieldset>
-            <div class="budget-readout" id="budget-readout" aria-live="polite"></div>
+            <div class="budget-readout" id="budget-readout" aria-live="polite">
+              <div><span>GPU target (85%)</span><b>10.2 GB</b></div>
+              <div><span>RAM usable (60%)</span><b>19.2 GB</b></div>
+              <div><span>Combined budget</span><b>29.4 GB</b></div>
+            </div>
           </div>
 
-          <div class="fit-results" id="fit-results" aria-live="polite"></div>
+          <div class="fit-results" id="fit-results" aria-live="polite">
+            <article class="fit-card">
+              <div class="fit-card-head"><div><h3>2B-4B Q4_K_M</h3><div class="fit-size">GGUF estimate · ~2.6 GB</div></div><span class="badge badge-full">Full GPU Fit</span></div>
+              <div class="meter" aria-hidden="true"><div class="meter-fill full" style="width:25%"></div></div>
+              <p class="fit-reason">2.6 GB fits inside the 10.2 GB GPU target with headroom for context. No offload expected.</p>
+              <p class="fit-reason fit-note">Light, fast, and usually safe for tool calls.</p>
+            </article>
+            <article class="fit-card">
+              <div class="fit-card-head"><div><h3>7B-9B Q4_K_M</h3><div class="fit-size">GGUF estimate · ~5.4 GB</div></div><span class="badge badge-full">Full GPU Fit</span></div>
+              <div class="meter" aria-hidden="true"><div class="meter-fill full" style="width:53%"></div></div>
+              <p class="fit-reason">5.4 GB fits inside the 10.2 GB GPU target with headroom for context. No offload expected.</p>
+              <p class="fit-reason fit-note">The common sweet spot for coding and analysis.</p>
+            </article>
+            <article class="fit-card">
+              <div class="fit-card-head"><div><h3>12B Q4_0</h3><div class="fit-size">GGUF estimate · ~7.2 GB</div></div><span class="badge badge-full">Full GPU Fit</span></div>
+              <div class="meter" aria-hidden="true"><div class="meter-fill full" style="width:71%"></div></div>
+              <p class="fit-reason">7.2 GB fits inside the 10.2 GB GPU target with headroom for context. No offload expected.</p>
+              <p class="fit-reason fit-note">Stronger reasoning with a modest memory step up.</p>
+            </article>
+            <article class="fit-card">
+              <div class="fit-card-head"><div><h3>35B MoE</h3><div class="fit-size">GGUF estimate · ~21.0 GB</div></div><span class="badge badge-hybrid">Hybrid</span></div>
+              <div class="meter" aria-hidden="true"><div class="meter-fill hybrid" style="width:71%"></div></div>
+              <p class="fit-reason">Above the 10.2 GB GPU target, but within the 29.4 GB combined budget. Expect some layers offloaded to RAM.</p>
+              <p class="fit-reason fit-note">Mixture of experts at a Q4 estimate; large total weights need a wide memory budget.</p>
+            </article>
+          </div>
         </div>
         <p class="estimator-note">Illustrative estimates from approximate GGUF sizes, not a live measurement. The dashboard's finder uses real <code>psutil</code>, <code>nvidia-smi</code>, and <code>lms load --estimate-only</code> data instead.</p>
       </div>
@@ -467,6 +496,7 @@
     </div>
   </footer>
 
+  <div id="copy-status" class="sr-only" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>
