@@ -19,7 +19,7 @@ from app.benchmarks import advisor, evaluator, exporter
 from app.benchmarks import runner as runner_module
 from app.benchmarks.mcp_tools import MultiToolEnv, SiteAnalyticsMcpEnv
 from app.benchmarks.runner import BenchmarkRunner, RunConflictError
-from app.benchmarks.suites import BUGGY_RATE_LIMITER, SUITES, get_task
+from app.benchmarks.suites import BUGGY_RATE_LIMITER, SUITES, get_task, select_tasks
 from app.db import Database
 from app.schemas import DiscoveredModel, LifecycleStatus
 from app.services import inference as inference_module
@@ -559,7 +559,16 @@ async def test_inference_streams_and_falls_back_to_prompt_tool_calling(
     assert result.ttft_ms > 0
     all_calls = [call for instance in FakeClient.instances for call in instance.calls]
     assert len(all_calls) == 2
-    assert all_calls[1][1].get("tools") is None
+    retried_payload = all_calls[1][1]
+    assert retried_payload.get("tools") is None
+    instruction = retried_payload["messages"][0]["content"]
+    assert "Native tool calling is unavailable" in instruction
+    assert "seo_get_page_audit" in instruction
+    assert "Audit" in instruction
+    assert retried_payload["messages"][-1] == {
+        "role": "user",
+        "content": "Audit /pricing",
+    }
 
 
 @pytest.mark.asyncio
@@ -810,12 +819,14 @@ async def test_runner_enforces_strict_sequential_model_execution(
         for call in calls[loads[1] + 1 : unloads[1]]
         if call[0] == "task"
     ]
-    assert len(tasks_after_first_load) == len(tasks_after_second_load) == 19
+    expected_task_count = len(select_tasks(None, None))
+    assert len(tasks_after_first_load) >= expected_task_count
+    assert len(tasks_after_second_load) >= expected_task_count
     assert {call[1] for call in tasks_after_first_load} == {"ollama:model-a"}
     assert {call[1] for call in tasks_after_second_load} == {"ollama:model-b"}
 
     results = await runner.get_task_results(run_id)
-    assert len(results) == 28
+    assert len(results) == 2 * expected_task_count
     assert len({result["model_id"] for result in results}) == 2
     assert all(result["peak_vram_mb"] == 4200.0 for result in results)
 

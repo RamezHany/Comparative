@@ -821,4 +821,26 @@ def test_api_persists_selected_tasks(api_client: TestClient, monkeypatch: Any) -
     detail = api_client.get("/api/benchmarks/runs/run-tasks")
     assert detail.status_code == 200
     assert detail.json()["selected_tasks"] == ["threejs_gsap_card"]
-    assert json.loads(row["selected_tasks_json"]) == ["threejs_gsap_card"]
+
+
+@pytest.mark.asyncio
+async def test_selected_tasks_round_trip_through_database(tmp_path: Any) -> None:
+    """A real DB write/read must preserve the selected task ids."""
+    database = Database(tmp_path / "selected-tasks.db")
+    await database.init_db()
+    await database.create_run(
+        run_id="round-trip",
+        created_at="2026-12-13T00:00:00+00:00",
+        status="running",
+        mode="custom",
+        selected_models_json="[]",
+        selected_suites_json="[]",
+        selected_tasks_json=json.dumps(["threejs_gsap_card"]),
+    )
+    stored = await database.get_run("round-trip")
+    assert stored is not None
+    from app.schemas import BenchmarkRunSummary
+
+    assert BenchmarkRunSummary.from_row(stored).selected_tasks == [
+        "threejs_gsap_card"
+    ]
