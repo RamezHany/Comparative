@@ -123,6 +123,15 @@ class Settings(BaseSettings):
                 "BENCH_CORS_ORIGINS cannot contain '*' when credentials are enabled. "
                 "List the exact origins that may call the dashboard API."
             )
+        for field in ("lms_cli_path", "ollama_cli_path"):
+            if field in self.model_fields_set:
+                value = getattr(self, field)
+                if shutil.which(value) is None and not (
+                    Path(value).is_file() and os.access(value, os.X_OK)
+                ):
+                    raise ValueError(
+                        f"{field} is not an executable command or file: {value!r}"
+                    )
         return self
 
     @property

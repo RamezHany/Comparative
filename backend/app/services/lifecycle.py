@@ -16,6 +16,7 @@ from app.services.discovery import (
     lmstudio_loaded_keys,
     ollama_loaded_keys,
     run_lms,
+    validate_model_key,
 )
 
 _RECLAMATION_DELAY_SEC = 0.5
@@ -107,9 +108,16 @@ class ModelLifecycleManager:
                 stderr=asyncio.subprocess.PIPE,
                 creationflags=_SUBPROCESS_FLAGS,
             )
-            _stdout, _stderr = await asyncio.wait_for(process.communicate(), timeout=10)
+            try:
+                _stdout, _stderr = await asyncio.wait_for(
+                    process.communicate(), timeout=10
+                )
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+                return False
             return process.returncode == 0
-        except (OSError, asyncio.TimeoutError):
+        except OSError:
             return False
 
     async def _unload_ollama_once(self, model_key: str) -> None:
@@ -124,7 +132,8 @@ class ModelLifecycleManager:
             return
         except (httpx.HTTPError, ValueError, OSError):
             pass
-        await self._run_ollama_cli("stop", model_key)
+        if not await self._run_ollama_cli("stop", validate_model_key(model_key)):
+            raise RuntimeError(f"Ollama CLI failed to stop {model_key}")
 
     async def _force_unload(self, status: LifecycleStatus) -> None:
         for key in status.loaded_ollama:
@@ -259,7 +268,9 @@ class ModelLifecycleManager:
                     word in server_status.lower() for word in ("running", "started")
                 ):
                     await run_lms("server", "start")
-            await run_lms("load", model_key, "-y", timeout_sec=timeout_sec)
+            await run_lms(
+                "load", validate_model_key(model_key), "-y", timeout_sec=timeout_sec
+            )
             while not any(
                 _matches_loaded_key(key, model_key)
                 for key in (await self._lmstudio_loaded_keys() or set())
@@ -291,7 +302,7 @@ class ModelLifecycleManager:
                     raise RuntimeError(f"Ollama model {model_key} is still loaded")
                 await asyncio.sleep(_POLL_INTERVAL_SEC)
         elif provider == "lmstudio":
-            await run_lms("unload", model_key)
+            await run_lms("unload", validate_model_key(model_key))
             while any(
                 _matches_loaded_key(key, model_key)
                 for key in (await self._lmstudio_loaded_keys() or set())
