@@ -167,3 +167,48 @@ def test_secure_cookie_is_set_over_tls(client: TestClient) -> None:
     )
     assert response.status_code == 200
     assert "secure" in response.headers["set-cookie"].lower()
+
+
+GET_ROUTES = (
+    "/api/hardware/current",
+    "/api/models",
+    "/api/lifecycle/status",
+    "/api/benchmarks/suites",
+    "/api/benchmarks/runs",
+    "/api/benchmarks/runs/active",
+    "/api/benchmarks/runs/missing/stream",
+    "/api/benchmarks/leaderboard",
+    "/api/finder/installed-fit",
+    "/api/finder/search",
+)
+
+MUTATING_ROUTES = (
+    "/api/models/load",
+    "/api/models/unload",
+    "/api/models/unload-all",
+    "/api/benchmarks/runs",
+    "/api/benchmarks/runs/missing/cancel",
+    "/api/finder/install",
+)
+
+
+def test_all_protected_routes_require_auth(client: TestClient) -> None:
+    client.cookies.clear()
+    for path in GET_ROUTES:
+        assert client.get(path).status_code == 401, path
+    for path in MUTATING_ROUTES:
+        assert client.post(path, json={}).status_code == 401, path
+
+
+def test_safe_get_routes_return_200_after_login(client: TestClient) -> None:
+    _login(client)
+    for path in (
+        "/api/hardware/current",
+        "/api/models",
+        "/api/lifecycle/status",
+        "/api/benchmarks/suites",
+        "/api/benchmarks/runs",
+        "/api/benchmarks/runs/active",
+        "/api/benchmarks/leaderboard",
+    ):
+        assert client.get(path).status_code == 200, path
