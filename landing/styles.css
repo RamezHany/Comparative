@@ -236,6 +236,20 @@ button { font: inherit; }
 .pillar-card p { color: var(--muted); font-size: .88rem; margin: 0; }
 .pillar-card code { font-size: .78em; }
 
+/* ---------- FAQ and comparisons ---------- */
+.faq-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.faq-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+.faq-item h3 { margin-bottom: 8px; font-size: 1rem; }
+.faq-item p { color: var(--muted); font-size: .88rem; margin: 0; }
+.mb-compare { display: none; margin-bottom: 10px; color: var(--muted); font-size: .78rem; }
+.compare-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.compare-table { width: 100%; min-width: 1100px; border-collapse: collapse; font-size: .82rem; }
+.compare-table th, .compare-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.compare-table thead th { background: var(--surface-inset); color: var(--text-soft); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
+.compare-table tbody th { color: var(--text); font-weight: 600; }
+.compare-table tbody td { color: var(--muted); }
+.compare-table tr:last-child th, .compare-table tr:last-child td { border-bottom: 0; }
+
 /* ---------- CTA & Footer ---------- */
 .cta-band { background: linear-gradient(120deg, rgba(56,189,248,.11), rgba(17,24,39,.4) 55%, rgba(34,211,238,.08)); border-top: 1px solid var(--border); }
 .cta-inner { display: flex; justify-content: space-between; align-items: center; gap: 32px; flex-wrap: wrap; padding: 76px 0; }
@@ -280,6 +294,8 @@ button { font: inherit; }
   .section { padding: 76px 0; }
   .hero { padding: 74px 0 70px; }
   .fit-results { grid-template-columns: 1fr; }
+  .faq-list { grid-template-columns: 1fr; }
+  .mb-compare { display: block; }
 }
 
 @media (max-width: 520px) {

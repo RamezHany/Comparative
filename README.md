@@ -2,7 +2,7 @@
 
 # AI Local Bench
 
-Benchmark and compare local language models on your own hardware. This dashboard discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on fourteen fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
+AI Local Bench is an open-source local-model benchmarking dashboard for developers and researchers who need to know which model actually fits their machine. It discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on fourteen fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
@@ -28,6 +28,37 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 - **Hardware Telemetry.** Live CPU, RAM, and NVIDIA GPU metrics from `psutil` and `nvidia-smi`, sampled during each task and summarized as peak VRAM and RAM with average CPU and GPU utilization.
 - **"When to Use Each Model" Advisor.** Aggregates the newest result per model and task into category winners, per-model strengths and weaknesses, and plain-English recommendations.
 - **CSV Export.** Download one run's task results or the global leaderboard comparison as UTF-8 CSV.
+
+## Frequently Asked Questions
+
+**What is AI Local Bench?** AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama and LM Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards and per-task traces.
+
+**Who is it for?** It is for developers and researchers who want reproducible comparisons of models they can run on their own hardware, without sending prompts or results to a cloud service.
+
+**How do I start a benchmark?** Start the backend and dashboard with the launcher described in [Quick Start](#quick-start), open `http://127.0.0.1:3000`, select models and suites on the Benchmark & Models tab, and start the run. The live monitor shows progress and replays it if you close the tab.
+
+**How does it prevent two models from sharing memory?** The runner unloads every model from Ollama and LM Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model.
+
+**How do I know whether a model will fit my hardware?** Use the Model Finder tab or the [landing-page estimator](https://ramezhany.github.io/ai-local-bench/#estimator). The finder reads live CPU, RAM and GPU data; CPU-only budgets use 60% of available RAM so headroom remains.
+
+**How are scores calculated?** Each task returns a bounded 0–100 score from fixed criteria. A score of 60 or above is a pass. Changing a prompt or rubric changes the baseline, so all models are re-run together after a change.
+
+**Does anything leave my machine?** No. Discovery, inference, telemetry and storage all target local loopback services. The dashboard has no cloud inference dependency.
+
+**How do I compare two models?** Run both through the same suites, then open Comparison & Advisor for the category score matrix, category winners and plain-English recommendations. Export the same stored results as CSV if needed.
+
+**Which platforms are supported?** The backend and dashboard are Python and Node.js applications. A Windows one-command launcher is included; manual launch commands work on Linux and macOS as described in the [Usage Guide](docs/USAGE_GUIDE.md).
+
+## Alternatives and How AI Local Bench Differs
+
+| Tool | Primary scope | Live provider discovery | Strict memory lifecycle | Live telemetry | "When to use" advisor | Platform support |
+| --- | --- | --- | --- | --- | --- | --- |
+| [AI Local Bench](https://github.com/RamezHany/ai-local-bench) | Fixed local LLM + System 1 suites, leaderboards and run traces | Yes — Ollama and LM Studio queried at run time | Yes — unload, verify clean, load one model | Yes — CPU, RAM, NVIDIA GPU sampled per task | Yes — grounded in stored results | Windows, Linux, macOS |
+| [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | Broad academic task suites for Hugging Face models | No — models are configured by path or name | Not part of the harness | No | No | Cross-platform (Python) |
+| [llama-bench](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench) | Token throughput and perplexity for GGUF models | No — a model path is supplied | Manual — one process per invocation | Basic timing only | No | Cross-platform |
+| [BigCodeBench](https://github.com/bigcode-project/bigcodebench) | Code-generation tasks executed in a sandbox | No — local model inference is external | Not part of the benchmark | No | No | Cross-platform (Python) |
+
+AI Local Bench is narrower than an academic harness but adds live discovery, a strict one-model memory lifecycle, per-task telemetry, an advisor and a browser dashboard for the models you already run locally.
 
 ## Prerequisites
 
