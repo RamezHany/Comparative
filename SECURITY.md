@@ -4,7 +4,7 @@ This project is designed to run on a single machine. The backend listens on `127
 
 ## Supported versions
 
-Security fixes are applied to the latest release and the current `main` branch. Please update before reporting an issue that may already be fixed.
+Security fixes are applied to the latest release and the current `master` branch. Please update before reporting an issue that may already be fixed.
 
 ## Credential handling
 
