@@ -43,6 +43,7 @@ class HardwareSnapshot(BaseModel):
     ram_available_mb: float
     ram_percent: float
     gpu_available: bool = False
+    gpu_backend: str = "unavailable"
     gpu_name: str | None = None
     vram_total_mb: float | None = None
     vram_used_mb: float | None = None

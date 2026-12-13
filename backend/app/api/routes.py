@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 import time
@@ -163,8 +164,9 @@ async def csp_report(http_request: Request) -> Response:
 
 @router.get("/hardware/current", dependencies=[Depends(require_auth)])
 async def hardware_current() -> dict[str, Any]:
-    """Return a live hardware snapshot."""
-    return get_hardware_snapshot().model_dump()
+    """Return a live hardware snapshot without blocking the event loop."""
+    snapshot = await asyncio.to_thread(get_hardware_snapshot)
+    return snapshot.model_dump()
 
 
 @router.get("/models", dependencies=[Depends(require_auth)])

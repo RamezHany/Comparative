@@ -36,6 +36,7 @@ export interface HardwareSnapshot {
   ram_available_mb: number;
   ram_percent: number;
   gpu_available: boolean;
+  gpu_backend?: string;
   gpu_name: string | null;
   vram_total_mb: number | null;
   vram_used_mb: number | null;

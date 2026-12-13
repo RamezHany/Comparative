@@ -274,7 +274,7 @@ async def _get_lms_estimate(
 
 async def get_installed_model_fit() -> InstalledFitResponse:
     """Rank all installed non-embedding models by hardware fit."""
-    snapshot = get_hardware_snapshot()
+    snapshot = await asyncio.to_thread(get_hardware_snapshot)
     budget = compute_hardware_budget(snapshot)
     models, _statuses = await discover_all_models(include_embeddings=False)
 
@@ -428,7 +428,7 @@ async def search_downloadable_models(
     limit: int = 15,
 ) -> FinderSearchResponse:
     """Search Hugging Face GGUF models and score each against live hardware."""
-    snapshot = get_hardware_snapshot()
+    snapshot = await asyncio.to_thread(get_hardware_snapshot)
     budget = compute_hardware_budget(snapshot)
     safe_limit = max(1, min(limit, 50))
     payload: list[dict[str, Any]] = []
