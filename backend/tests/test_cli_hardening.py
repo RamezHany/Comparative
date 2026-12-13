@@ -75,8 +75,8 @@ async def test_failed_cli_discovery_does_not_abandon_sibling_call(
             raise RuntimeError("ps failed")
         return "[]"
 
-    async def fake_api() -> tuple[Any, Any, str]:
-        return [], {}, "api-v0"
+    async def fake_api() -> tuple[Any, Any, str, bool]:
+        return [], {}, "api-v0", False
 
     monkeypatch.setattr(discovery, "run_lms", fake_run_lms)
     monkeypatch.setattr(discovery, "_discover_lmstudio_via_api", fake_api)

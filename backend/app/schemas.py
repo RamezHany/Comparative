@@ -58,6 +58,7 @@ class ProviderStatus(BaseModel):
     model_count: int = 0
     source: str = "unknown"
     error: str | None = None
+    limited: bool = False
 
 
 class ModelActionRequest(BaseModel):

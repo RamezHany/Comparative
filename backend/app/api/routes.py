@@ -65,12 +65,9 @@ def _is_model_loaded(model: dict[str, Any], lifecycle: LifecycleStatus) -> bool:
         else lifecycle.loaded_lmstudio
     )
     model_key = model["model_key"]
-    variants = {model_key}
-    if ":" in model_key:
-        variants.add(model_key.split(":", 1)[0])
-    return any(
-        key in variants or key.startswith(f"{model_key}@") for key in keys
-    )
+    if model["provider"] == "ollama":
+        return model_key in keys
+    return any(key == model_key or key.startswith(f"{model_key}@") for key in keys)
 
 
 @router.get("/health", response_model=HealthResponse)
