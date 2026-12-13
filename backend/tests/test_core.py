@@ -548,7 +548,7 @@ async def test_load_model_unloads_first_and_verifies_residency(monkeypatch: Any)
         calls.append((method, path, payload))
         return {}
 
-    monkeypatch.setattr(manager, "unload_all", fake_unload_all)
+    monkeypatch.setattr(manager, "_unload_all_locked", fake_unload_all)
     monkeypatch.setattr(manager, "_ollama_loaded_keys", fake_keys)
     monkeypatch.setattr(manager, "_request", fake_request)
 
