@@ -40,12 +40,54 @@ class _ToolCallingUnsupported(Exception):
     """Raised when a provider rejects native tool calling for its model template."""
 
 
+_TOOL_UNSUPPORTED_MARKERS = (
+    "tool calling",
+    "tools are not supported",
+    "does not support tools",
+    "unsupported tool",
+    "tool_use is not supported",
+    "function calling is not supported",
+    "tool_choice",
+)
+
+
+def _error_text(body: bytes) -> str:
+    """Extract a provider error message from a response body without guessing."""
+    try:
+        payload = json.loads(body.decode("utf-8", errors="replace"))
+    except (TypeError, ValueError):
+        return body.decode("utf-8", errors="replace").lower()
+    if isinstance(payload, Mapping):
+        error = payload.get("error")
+        if isinstance(error, Mapping):
+            error = error.get("message")
+        if isinstance(error, str):
+            return error.lower()
+    return json.dumps(payload, ensure_ascii=False).lower()
+
+
 def _is_chat_unsupported_error(exc: Exception) -> bool:
-    """Detect an Ollama HTTP 400 that rejects chat for a System 1 decision model."""
-    message = str(exc).lower()
-    return "400" in message and (
-        "does not support" in message or "unsupported" in message
-    )
+    """Detect a structured Ollama 400 that rejects chat for a decision model."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    if exc.response.status_code != 400:
+        return False
+    text = _error_text(exc.response.content)
+    return "does not support" in text or "unsupported" in text or "unstructured" in text
+
+
+def _is_tool_calling_unsupported(body: bytes) -> bool:
+    """Only fall back when the provider explicitly rejects native tool calling."""
+    text = _error_text(body)
+    return any(marker in text for marker in _TOOL_UNSUPPORTED_MARKERS)
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    """Coerce a provider tool index without aborting the stream."""
+    try:
+        return int(value or default)
+    except (TypeError, ValueError):
+        return default
 
 
 def estimate_tokens(text: str) -> int:
@@ -345,7 +387,7 @@ class InferenceClient:
             async with client.stream("POST", path, json=payload) as response:
                 if response.status_code in (400, 422):
                     body = await response.aread()
-                    if tools:
+                    if tools and _is_tool_calling_unsupported(body):
                         raise _ToolCallingUnsupported(
                             f"{model.provider} rejected native tool calling: "
                             f"{body.decode('utf-8', errors='replace')[:300]}"
@@ -377,9 +419,9 @@ class InferenceClient:
                         content = message.get("content") or ""
                         raw_calls = message.get("tool_calls") or []
                         if chunk.get("prompt_eval_count") is not None:
-                            prompt_tokens = int(chunk["prompt_eval_count"] or 0)
+                            prompt_tokens = _token_count(chunk["prompt_eval_count"])
                         if chunk.get("eval_count") is not None:
-                            completion_tokens = int(chunk["eval_count"] or 0)
+                            completion_tokens = _token_count(chunk["eval_count"])
                     else:
                         choices = chunk.get("choices") or []
                         delta = choices[0].get("delta") if choices else {}
@@ -388,9 +430,9 @@ class InferenceClient:
                         raw_calls = delta.get("tool_calls") or []
                         usage = chunk.get("usage") or {}
                         if usage.get("prompt_tokens") is not None:
-                            prompt_tokens = int(usage["prompt_tokens"] or 0)
+                            prompt_tokens = _token_count(usage["prompt_tokens"])
                         if usage.get("completion_tokens") is not None:
-                            completion_tokens = int(usage["completion_tokens"] or 0)
+                            completion_tokens = _token_count(usage["completion_tokens"])
 
                     if content:
                         if ttft_ms == 0.0:
@@ -401,9 +443,11 @@ class InferenceClient:
                         if ttft_ms == 0.0:
                             ttft_ms = (time.perf_counter() - started) * 1000.0
                         if model.provider == "lmstudio":
-                            index = int(raw_call.get("index", 0)) if isinstance(
-                                raw_call, Mapping
-                            ) else 0
+                            index = (
+                                _safe_int(raw_call.get("index"))
+                                if isinstance(raw_call, Mapping)
+                                else 0
+                            )
                             accumulated = partial_calls.setdefault(
                                 index, {"name": "", "arguments": ""}
                             )
