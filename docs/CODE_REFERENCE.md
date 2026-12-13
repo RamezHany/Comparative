@@ -447,7 +447,7 @@ Exported calls:
 
 ### `frontend/src/lib/constants.ts`
 
-`CATEGORY_KEYS` (ten keys, including `scene_3d_web` and `blender_mcp`), `CATEGORY_LABELS`, `categoryLabel(key)`, `WinnerCardDefinition`, `WINNER_CARDS` (ten winner cards, including `best_3d_blender`), `LIFECYCLE_PHASES` (`Unloading previous`, `Loading model`, `Running tasks`, `Releasing memory`), and `TERMINAL_EVENTS`.
+`CATEGORY_KEYS` (thirteen keys, including `scene_3d_web`, `blender_mcp`, and the three System 1 keys `system1_noul`, `system1_choice`, `system1_score`), `CATEGORY_LABELS`, `categoryLabel(key)`, `WinnerCardDefinition`, `WINNER_CARDS` (ten winner cards, including `best_3d_blender`), `LIFECYCLE_PHASES` (`Unloading previous`, `Loading model`, `Running tasks`, `Releasing memory`), and `TERMINAL_EVENTS`.
 
 ### `frontend/src/lib/format.ts`
 

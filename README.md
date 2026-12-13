@@ -158,16 +158,24 @@ Base URL: `http://127.0.0.1:8000`. Interactive OpenAPI documentation is at `/doc
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Backend liveness check |
+| `GET` | `/api/auth/me` | Current local authentication status |
+| `POST` | `/api/auth/login` | Sign in with the configured local credentials |
+| `POST` | `/api/auth/logout` | End the current session |
+| `POST` | `/api/csp-report` | Accept a browser Content-Security-Policy violation report |
 | `GET` | `/api/hardware/current` | Live CPU, RAM, and GPU snapshot |
 | `GET` | `/api/models` | Discovered models, provider status, and load state (`refresh`, `include_embeddings`) |
 | `GET` | `/api/lifecycle/status` | Models currently loaded in each provider |
 | `POST` | `/api/models/load` | Unload everything, then load one model |
 | `POST` | `/api/models/unload` | Unload one model |
 | `POST` | `/api/models/unload-all` | Release all loaded models |
-| `GET` | `/api/finder/*` | Hardware-fit assessments for discovered models |
+| `GET` | `/api/finder/installed-fit` | Rank installed non-embedding models by hardware fit |
+| `GET` | `/api/finder/search` | Search downloadable GGUF models scored against current hardware (`q`, `use_case`, `limit`) |
+| `POST` | `/api/finder/install` | Start a background LM Studio download for a validated target |
+| `GET` | `/api/finder/install/{job_id}` | Status and output of one background install job |
 | `GET` | `/api/benchmarks/suites` | Six fixed suites and fourteen tasks |
 | `POST` | `/api/benchmarks/runs` | Start a run (`mode`: `full` or `custom`, plus `model_ids`, `suite_ids` / `task_ids`) |
 | `GET` | `/api/benchmarks/runs` | Recent runs (`limit`) |
+| `GET` | `/api/benchmarks/runs/active` | Active run with its buffered events, if any |
 | `GET` | `/api/benchmarks/runs/{run_id}` | Run details with task results and report |
 | `GET` | `/api/benchmarks/runs/{run_id}/stream` | Live progress as Server-Sent Events |
 | `POST` | `/api/benchmarks/runs/{run_id}/cancel` | Request cooperative cancellation |
