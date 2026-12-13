@@ -98,7 +98,8 @@ class Settings(BaseSettings):
     auth_password: str = ""
     auth_secret: str = ""
     auth_cookie_name: str = "bench_session"
-    auth_token_ttl_sec: int = 604800
+    # One day limits the value of a leaked session; renewal happens on login.
+    auth_token_ttl_sec: int = 86400
 
     @model_validator(mode="before")
     @classmethod
@@ -115,8 +116,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_auth(self) -> Settings:
-        """Fail at startup on an enabled login with a weak or public secret."""
+        """Fail at startup on unsafe auth or CORS settings."""
         validate_auth_config(self.auth_username, self.auth_password, self.auth_secret)
+        if "*" in self.cors_origins:
+            raise ValueError(
+                "BENCH_CORS_ORIGINS cannot contain '*' when credentials are enabled. "
+                "List the exact origins that may call the dashboard API."
+            )
         return self
 
     @property

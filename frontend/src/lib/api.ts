@@ -1,14 +1,13 @@
 /**
  * Typed HTTP client for the FastAPI backend.
  *
- * All calls target process.env.NEXT_PUBLIC_API_BASE, defaulting to the local
- * FastAPI service on port 8000. Failures are normalized into ApiError so the
- * UI can degrade gracefully when the backend is offline.
+ * Calls are same-origin by default and reach FastAPI through the Next.js
+ * `/api` rewrite. An optional NEXT_PUBLIC_API_BASE overrides the target.
+ * Failures are normalized into ApiError so the UI degrades gracefully.
  *
- * Session cookies are always sent (credentials: "include"). When the auth
- * endpoint returns a bearer token it is kept in session storage and mirrored
- * into an Authorization header, so authentication works with either cookie or
- * token based sessions.
+ * Authentication uses the HttpOnly session cookie only. Tokens are never
+ * stored in the browser, never added to URLs, and mutating requests carry a
+ * double-submit CSRF token read from the non-HttpOnly CSRF cookie.
  */
 
 import type {
@@ -36,8 +35,20 @@ import type {
   RunCreateRequest,
 } from "./types";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8000";
+const configuredBase = (process.env.NEXT_PUBLIC_API_BASE || "").replace(/\/$/, "");
+
+// Keep the displayed base stable while making the default request path same-origin.
+export const API_BASE = configuredBase || "/api";
+
+if (
+  configuredBase.startsWith("http://") &&
+  !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(configuredBase)
+) {
+  console.warn(
+    "NEXT_PUBLIC_API_BASE uses plaintext HTTP to a non-loopback host. " +
+      "Use HTTPS so the session cookie is not exposed.",
+  );
+}
 
 export const BENCHMARK_EVENT_NAMES: BenchmarkEventName[] = [
   "model_loading",
@@ -52,35 +63,17 @@ export const BENCHMARK_EVENT_NAMES: BenchmarkEventName[] = [
   "run_cancelled",
 ];
 
-const AUTH_TOKEN_KEY = "bench_auth_token";
+const CSRF_COOKIE_NAME = "bench_csrf";
 const AUTH_EXPIRED_EVENT = "bench:auth-expired";
 const AUTH_PATH_PREFIX = "/api/auth/";
-let authToken: string | null = null;
 
-function storedToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage.getItem(AUTH_TOKEN_KEY);
-  } catch {
-    return null;
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  for (const part of document.cookie.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(rest.join("="));
   }
-}
-
-/** Store or clear the bearer token returned by the login endpoint. */
-export function setAuthToken(token: string | null): void {
-  authToken = token;
-  if (typeof window === "undefined") return;
-  try {
-    if (token) window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
-    else window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
-  } catch {
-    // Storage can be disabled; the in-memory token still applies to fetch calls.
-  }
-}
-
-function currentToken(): string | null {
-  if (authToken === null) authToken = storedToken();
-  return authToken;
+  return null;
 }
 
 /** Listen for a 401 from a protected endpoint so the UI can show the login gate. */
@@ -91,23 +84,8 @@ export function onAuthExpired(listener: () => void): () => void {
 }
 
 function signalAuthExpired(): void {
-  setAuthToken(null);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-  }
-}
-
-/** Append the bearer token to URLs that cannot carry a header (CSV, EventSource). */
-function withToken(url: string): string {
-  const token = currentToken();
-  if (!token) return url;
-  try {
-    const parsed = new URL(url);
-    parsed.searchParams.set("token", token);
-    return parsed.toString();
-  } catch {
-    const separator = url.includes("?") ? "&" : "?";
-    return `${url}${separator}token=${encodeURIComponent(token)}`;
   }
 }
 
@@ -123,14 +101,15 @@ export class ApiError extends Error {
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  const token = currentToken();
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
+  const method = (init?.method || "GET").toUpperCase();
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const csrf = readCookie(CSRF_COOKIE_NAME);
+    if (csrf) headers.set("X-CSRF-Token", csrf);
   }
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${configuredBase}${path}`, {
       cache: "no-store",
       ...init,
       credentials: "include",
@@ -243,31 +222,23 @@ export function getLeaderboard(): Promise<LeaderboardResponse> {
 }
 
 export function getRunCsvUrl(runId: string): string {
-  return withToken(
-    `${API_BASE}/api/benchmarks/runs/${encodeURIComponent(runId)}/export.csv`,
-  );
+  return `${API_BASE}/benchmarks/runs/${encodeURIComponent(runId)}/export.csv`;
 }
 
 export function getLeaderboardCsvUrl(): string {
-  return withToken(`${API_BASE}/api/benchmarks/leaderboard/export.csv`);
+  return `${API_BASE}/benchmarks/leaderboard/export.csv`;
 }
 
 export function getAuthMe(): Promise<AuthStatus> {
   return requestJson<AuthStatus>("/api/auth/me");
 }
 
-export async function login(credentials: LoginRequest): Promise<LoginResponse> {
-  const response = await postJson<LoginResponse>("/api/auth/login", credentials);
-  if (response.token) setAuthToken(response.token);
-  return response;
+export function login(credentials: LoginRequest): Promise<LoginResponse> {
+  return postJson<LoginResponse>("/api/auth/login", credentials);
 }
 
-export async function logout(): Promise<AuthStatus> {
-  try {
-    return await postJson<AuthStatus>("/api/auth/logout");
-  } finally {
-    setAuthToken(null);
-  }
+export function logout(): Promise<AuthStatus> {
+  return postJson<AuthStatus>("/api/auth/logout");
 }
 
 export function getInstalledFit(): Promise<InstalledFitResponse> {
@@ -309,10 +280,8 @@ export function subscribeRunStream(
   onError?: () => void,
 ): () => void {
   const source = new EventSource(
-    withToken(
-      `${API_BASE}/api/benchmarks/runs/${encodeURIComponent(runId)}/stream`,
-    ),
-    { withCredentials: true },
+    `${configuredBase}/api/benchmarks/runs/${encodeURIComponent(runId)}/stream`,
+    { withCredentials: Boolean(configuredBase) },
   );
   let closed = false;
   const terminalNames = new Set<BenchmarkEventName>([

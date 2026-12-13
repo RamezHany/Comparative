@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import secrets
 import time
 from typing import Any
 
@@ -31,9 +33,16 @@ from app.schemas import (
     ModelActionResponse,
 )
 from app.services.auth import (
+    CSRF_COOKIE_NAME,
     authenticated_username,
+    check_login_throttle,
     create_token,
+    login_limiter_key,
+    record_login_failure,
+    record_login_success,
     require_auth,
+    revoke_token,
+    token_candidates,
     verify_credentials,
 )
 from app.services.discovery import discover_all_models
@@ -41,6 +50,8 @@ from app.services.hardware import get_hardware_snapshot
 from app.services.lifecycle import lifecycle_manager
 
 router = APIRouter(prefix="/api")
+
+logger = logging.getLogger("ai-local-bench.csp")
 
 _DISCOVERY_CACHE_TTL_SEC = 30.0
 _discovery_cache: dict[str, dict[str, Any]] = {}
@@ -79,21 +90,44 @@ async def auth_me(request: Request) -> AuthStatusResponse:
     )
 
 
+def _uses_tls(request: Request) -> bool:
+    """Detect TLS from the request or a trusted reverse-proxy header."""
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    return request.url.scheme == "https" or forwarded.lower() == "https"
+
+
 @router.post("/auth/login", response_model=LoginResponse)
-async def auth_login(request: LoginRequest, response: Response) -> LoginResponse:
-    """Verify credentials when required and issue a signed session cookie."""
+async def auth_login(
+    request: LoginRequest, http_request: Request, response: Response
+) -> LoginResponse:
+    """Verify credentials when required and issue an HttpOnly session cookie."""
+    limiter_key = login_limiter_key(http_request, request.username)
     if settings.auth_enabled:
+        check_login_throttle(limiter_key)
         if not verify_credentials(request.username, request.password):
+            record_login_failure(limiter_key)
             raise HTTPException(status_code=401, detail="Invalid username or password")
         username = request.username
     else:
         username = settings.auth_username
+    record_login_success(limiter_key)
     token = create_token(username)
+    csrf_token = secrets.token_urlsafe(24)
     response.set_cookie(
         settings.auth_cookie_name,
         token,
         httponly=True,
         samesite="lax",
+        secure=_uses_tls(http_request),
+        path="/",
+        max_age=settings.auth_token_ttl_sec,
+    )
+    response.set_cookie(
+        CSRF_COOKIE_NAME,
+        csrf_token,
+        httponly=False,
+        samesite="lax",
+        secure=_uses_tls(http_request),
         path="/",
         max_age=settings.auth_token_ttl_sec,
     )
@@ -101,19 +135,33 @@ async def auth_login(request: LoginRequest, response: Response) -> LoginResponse
         auth_enabled=settings.auth_enabled,
         authenticated=True,
         username=username or None,
-        token=token,
     )
 
 
 @router.post("/auth/logout", response_model=AuthStatusResponse)
-async def auth_logout(response: Response) -> AuthStatusResponse:
-    """Drop the session cookie and report a signed-out state."""
+async def auth_logout(http_request: Request, response: Response) -> AuthStatusResponse:
+    """Revoke the presented session and drop the authentication cookies."""
+    if settings.auth_enabled:
+        for token in token_candidates(http_request):
+            revoke_token(token)
     response.delete_cookie(settings.auth_cookie_name, path="/")
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/")
     return AuthStatusResponse(
         auth_enabled=settings.auth_enabled,
         authenticated=False,
         username=None,
     )
+
+
+@router.post("/csp-report", status_code=204)
+async def csp_report(http_request: Request) -> Response:
+    """Accept Content-Security-Policy violation reports without echoing content."""
+    try:
+        payload = await http_request.json()
+    except (ValueError, TypeError):
+        payload = {}
+    logger.info("CSP violation report: %s", payload)
+    return Response(status_code=204)
 
 
 @router.get("/hardware/current", dependencies=[Depends(require_auth)])

@@ -94,7 +94,7 @@ Then edit `backend/.env`:
 
 Authentication becomes active as soon as both `BENCH_AUTH_USERNAME` and `BENCH_AUTH_PASSWORD` are non-empty. If either is empty, the dashboard opens without a login screen.
 
-The session is an HTTP-only cookie named `bench_session`, signed with `BENCH_AUTH_SECRET`; browser requests also carry a bearer token held in session storage. The `.env` file stays on your machine. Never commit it or share its values. See [SECURITY.md](../SECURITY.md) for credential handling.
+The session is an HTTP-only cookie named `bench_session`, signed with `BENCH_AUTH_SECRET`; mutating requests also send a CSRF token from the companion `bench_csrf` cookie. No session token is stored in the browser or placed in URLs. The `.env` file stays on your machine. Never commit it or share its values. See [SECURITY.md](../SECURITY.md) for credential handling.
 
 Other settings can be placed in the same file, for example `BENCH_OLLAMA_BASE_URL`, `BENCH_LMSTUDIO_BASE_URL`, `BENCH_LMS_CLI_PATH`, `BENCH_OLLAMA_CLI_PATH`, `BENCH_DB_PATH`, and `BENCH_CORS_ORIGINS`. The full list is in [CODE_REFERENCE.md](CODE_REFERENCE.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 

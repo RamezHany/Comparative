@@ -144,18 +144,21 @@ def test_auth_enabled_login_and_logout_flow(
     assert payload["auth_enabled"] is True
     assert payload["authenticated"] is True
     assert payload["username"] == "admin"
-    token = payload["token"]
-    assert token and client.cookies.get(settings.auth_cookie_name) == token
+    assert "token" not in payload
+    token = client.cookies.get(settings.auth_cookie_name)
+    assert token
     set_cookie = login.headers["set-cookie"].lower()
     assert "httponly" in set_cookie
     assert "samesite=lax" in set_cookie
     assert "path=/" in set_cookie
+    csrf = client.cookies.get("bench_csrf")
+    assert csrf
 
     assert client.get("/api/models").status_code == 200
     assert client.get("/api/benchmarks/runs/active").status_code == 200
     assert client.get("/api/auth/me").json()["authenticated"] is True
 
-    logout = client.post("/api/auth/logout")
+    logout = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
     assert logout.status_code == 200
     assert logout.json() == {
         "auth_enabled": True,
@@ -165,19 +168,18 @@ def test_auth_enabled_login_and_logout_flow(
     assert client.get("/api/models").status_code == 401
 
 
-def test_bearer_and_query_token_fallbacks(client: TestClient, monkeypatch: Any) -> None:
+def test_bearer_token_is_accepted_but_query_token_is_ignored(
+    client: TestClient, monkeypatch: Any
+) -> None:
     _enable_auth(monkeypatch)
     token = auth_service.create_token("admin")
 
     client.cookies.clear()
-    assert client.get(f"/api/models?token={token}").status_code == 200
+    assert client.get(f"/api/models?token={token}").status_code == 401
 
     client.cookies.clear()
     response = client.get("/api/models", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
-
-    client.cookies.clear()
-    assert client.get(f"/api/models?token={token}tampered").status_code == 401
 
 
 def test_token_signature_and_expiry_validation(monkeypatch: Any) -> None:
