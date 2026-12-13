@@ -126,9 +126,27 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    void Promise.resolve().then(checkHealth);
-    const timer = setInterval(() => void checkHealth(), 5000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      if (timer !== undefined) clearInterval(timer);
+      if (document.hidden) return;
+      void checkHealth();
+      timer = setInterval(() => void checkHealth(), 5000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+      } else {
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [checkHealth]);
 
   const selectTab = useCallback((key: TabKey) => {

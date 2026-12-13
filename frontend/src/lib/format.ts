@@ -8,12 +8,23 @@ const integerFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
+const digitFormatters = new Map<number, Intl.NumberFormat>();
+
+function digitFormatter(digits: number): Intl.NumberFormat {
+  let formatter = digitFormatters.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    digitFormatters.set(digits, formatter);
+  }
+  return formatter;
+}
+
 export function num(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "–";
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
+  return digitFormatter(digits).format(value);
 }
 
 export function compact(value: number | null | undefined): string {

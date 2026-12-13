@@ -2,6 +2,13 @@
   "name": "frontend",
   "version": "1.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RamezHany/ai-local-bench.git",
+    "directory": "frontend"
+  },
+  "author": "Ramez Hany (https://ramez-hany.com)",
   "engines": {
     "node": ">=20.19.0"
   },
@@ -18,13 +25,14 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@tailwindcss/turbopack": "^4.3.5",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10",
+    "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
-    "tailwindcss": "4.3.3",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5"
   }
 }
