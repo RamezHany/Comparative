@@ -171,12 +171,14 @@ export default function HardwareStrip({
         <div className="bg-surface px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
-              NVIDIA GPU
+              GPU
             </h3>
             {snapshot?.gpu_available ? (
-              <Pill tone="good">Detected</Pill>
+              <Pill tone="good">{snapshot.gpu_backend ?? "Detected"}</Pill>
             ) : (
-              <Pill tone="neutral">Not detected</Pill>
+              <Pill tone="neutral">
+                {snapshot?.gpu_backend === "unsupported" ? "Not supported" : "Not detected"}
+              </Pill>
             )}
           </div>
           {snapshot?.gpu_available ? (

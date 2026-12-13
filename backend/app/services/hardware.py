@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
+import json
 import logging
+import re
 import subprocess
+import sys
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,6 +34,7 @@ psutil.cpu_percent(interval=None)
 
 @dataclass(frozen=True)
 class _GpuMetrics:
+    backend: str
     name: str | None
     vram_total_mb: float | None
     vram_used_mb: float | None
@@ -48,7 +54,7 @@ def _as_float(value: str) -> float | None:
 
 
 def query_nvidia_gpu() -> _GpuMetrics | None:
-    """Query the first NVIDIA GPU, returning None when it is absent or unreachable."""
+    """Aggregate all NVIDIA GPUs, returning None when none is reachable."""
     try:
         completed = subprocess.run(
             [
@@ -66,28 +72,101 @@ def query_nvidia_gpu() -> _GpuMetrics | None:
         return None
     if completed.returncode != 0:
         return None
-    first_line = next(
-        (line.strip() for line in completed.stdout.splitlines() if line.strip()), ""
-    )
-    if not first_line:
-        return None
-    columns = [column.strip() for column in first_line.split(",")]
-    if len(columns) < 5:
+
+    names: list[str] = []
+    totals: list[float] = []
+    used: list[float] = []
+    utils: list[float] = []
+    temps: list[float] = []
+    # csv.reader keeps quoted GPU names containing commas in one column.
+    for row in csv.reader(io.StringIO(completed.stdout)):
+        if len(row) < 5 or not any(cell.strip() for cell in row):
+            continue
+        if name := row[0].strip():
+            names.append(name)
+        for values, cell in (
+            (totals, row[1]),
+            (used, row[2]),
+            (utils, row[3]),
+            (temps, row[4]),
+        ):
+            if (number := _as_float(cell)) is not None:
+                values.append(number)
+    if not names and not totals and not used:
         return None
     return _GpuMetrics(
-        name=columns[0] or None,
-        vram_total_mb=_as_float(columns[1]),
-        vram_used_mb=_as_float(columns[2]),
-        gpu_util_percent=_as_float(columns[3]),
-        gpu_temp_c=_as_float(columns[4]),
+        backend="nvidia",
+        name="; ".join(names) if names else None,
+        vram_total_mb=sum(totals) if totals else None,
+        vram_used_mb=sum(used) if used else None,
+        gpu_util_percent=max(utils) if utils else None,
+        gpu_temp_c=max(temps) if temps else None,
     )
+
+
+def query_apple_gpu() -> _GpuMetrics | None:
+    """Query Apple Silicon GPU memory with system_profiler on macOS."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        completed = subprocess.run(
+            ["system_profiler", "SPDisplaysDataType", "-json"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    try:
+        payload = json.loads(completed.stdout)
+    except ValueError:
+        return None
+    entries = payload.get("SPDisplaysDataType") or []
+    if not isinstance(entries, list):
+        return None
+    names: list[str] = []
+    totals: list[float] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if name := _text_value(entry.get("sppci_model")):
+            names.append(name)
+        vram = _text_value(entry.get("spdisplays_vram"))
+        if vram:
+            match = re.search(r"([\d.]+)\s*(GB|MB)", vram, re.IGNORECASE)
+            if match:
+                amount = float(match.group(1))
+                totals.append(amount * 1024 if match.group(2).lower() == "gb" else amount)
+    if not names and not totals:
+        return None
+    return _GpuMetrics(
+        backend="apple",
+        name="; ".join(names) if names else None,
+        vram_total_mb=sum(totals) if totals else None,
+        vram_used_mb=None,
+        gpu_util_percent=None,
+        gpu_temp_c=None,
+    )
+
+
+def _text_value(value: object) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def query_gpu() -> _GpuMetrics | None:
+    """Return metrics from the first available backend, or None when unsupported."""
+    return query_nvidia_gpu() or query_apple_gpu()
 
 
 def get_hardware_snapshot() -> HardwareSnapshot:
     """Collect a single CPU, RAM, and GPU snapshot without raising on GPU failures."""
     memory = psutil.virtual_memory()
     cpu_freq = psutil.cpu_freq()
-    gpu = query_nvidia_gpu()
+    gpu = query_gpu()
     vram_total = gpu.vram_total_mb if gpu else None
     vram_used = gpu.vram_used_mb if gpu else None
     vram_percent = None
@@ -104,6 +183,7 @@ def get_hardware_snapshot() -> HardwareSnapshot:
         ram_available_mb=round(memory.available / _MB, 2),
         ram_percent=round(float(memory.percent), 2),
         gpu_available=gpu is not None,
+        gpu_backend=gpu.backend if gpu else "unsupported",
         gpu_name=gpu.name if gpu else None,
         vram_total_mb=vram_total,
         vram_used_mb=vram_used,
@@ -164,7 +244,8 @@ class HardwareSampler:
 
     async def _run(self) -> None:
         while True:
-            self.sample()
+            # Sampling runs subprocess and psutil calls; keep them off the loop.
+            await asyncio.to_thread(self.sample)
             await asyncio.sleep(self.interval_sec)
 
     def start(self) -> None:
