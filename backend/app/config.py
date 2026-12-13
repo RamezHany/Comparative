@@ -12,8 +12,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def detect_lms_cli() -> str:
-    """Locate the LM Studio CLI, falling back to its default Windows install path."""
-    return shutil.which("lms") or str(Path.home() / ".lmstudio" / "bin" / "lms.exe")
+    """Locate the LM Studio CLI, including the default install path on each OS."""
+    on_path = shutil.which("lms")
+    if on_path:
+        return on_path
+    name = "lms.exe" if os.name == "nt" else "lms"
+    default_path = Path.home() / ".lmstudio" / "bin" / name
+    if default_path.is_file() and os.access(default_path, os.X_OK):
+        return str(default_path)
+    return "lms"
 
 
 def detect_ollama_cli() -> str:

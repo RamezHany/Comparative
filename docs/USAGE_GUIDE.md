@@ -6,9 +6,9 @@ Everything runs locally. The tool reads live model and hardware data and never u
 
 ## 1. What you need
 
-- Windows with PowerShell 5.1 or newer (the launcher `start.ps1` uses Windows commands).
+- Windows with PowerShell 5.1 or newer (`start.ps1`), or Linux/macOS with a POSIX shell (`./start.sh`).
 - Python 3.12+ with `pip`.
-- Node.js 18+ with `npm`.
+- Node.js 20.19+ (22 LTS recommended) with `npm`.
 - Ollama listening on `http://localhost:11434` with at least one model pulled.
 - LM Studio listening on `http://localhost:1234` with the `lms` CLI available.
 - Optional: an NVIDIA GPU with `nvidia-smi` on `PATH` for GPU telemetry. Without it, GPU fields simply show as unavailable.
@@ -49,7 +49,7 @@ The dashboard is served at `http://127.0.0.1:3000` and the API at `http://127.0.
 
 ### LM Studio and the `lms` CLI
 
-1. Install LM Studio and enable its CLI so that `lms` is on `PATH`. The backend auto-detects the CLI; if it is not on `PATH`, it falls back to `%USERPROFILE%\.lmstudio\bin\lms.exe`. You can override the path with `BENCH_LMS_CLI_PATH`.
+1. Install LM Studio and enable its CLI so that `lms` is on `PATH`. The backend auto-detects the CLI; if it is not on `PATH`, it falls back to `%USERPROFILE%\.lmstudio\bin\lms.exe` on Windows or `~/.lmstudio/bin/lms` on Linux and macOS (only when that file is executable). You can override the path with `BENCH_LMS_CLI_PATH`.
 
 2. Check the CLI and start the local server:
 
@@ -100,18 +100,28 @@ Other settings can be placed in the same file, for example `BENCH_OLLAMA_BASE_UR
 
 ## 4. Launch the application
 
-From the repository root, run:
+From the repository root on Windows, run:
 
 ```powershell
 .\start.ps1
 ```
 
-This starts the FastAPI backend on `http://127.0.0.1:8000` and the Next.js development server on `http://127.0.0.1:3000`. Both child processes stop together when either exits or when you press Ctrl+C.
+On Linux or macOS, run:
+
+```sh
+./start.sh
+```
+
+Both launchers start the FastAPI backend on `http://127.0.0.1:8000` and the Next.js development server on `http://127.0.0.1:3000`. Both child processes stop together when either exits or when you press Ctrl+C. Make the POSIX script executable once with `chmod +x start.sh` if needed.
 
 To build the frontend and serve the production bundle instead:
 
 ```powershell
 .\start.ps1 -Prod
+```
+
+```sh
+./start.sh --prod
 ```
 
 If you prefer two terminals, start the backend with:

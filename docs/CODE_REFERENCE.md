@@ -51,7 +51,7 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 
 | Symbol | Kind | Notes |
 | --- | --- | --- |
-| `detect_lms_cli()` | function | Returns `shutil.which("lms")` or `~/.lmstudio/bin/lms.exe`. |
+| `detect_lms_cli()` | function | Returns `shutil.which("lms")`, the executable default install path (`~/.lmstudio/bin/lms.exe` on Windows, `~/.lmstudio/bin/lms` on POSIX), or `lms` when none is found. |
 | `detect_ollama_cli()` | function | Returns `shutil.which("ollama")` or the literal `"ollama"`. |
 | `BACKEND_ROOT` | constant | `Path(__file__).resolve().parent.parent`, i.e. `backend/`. |
 | `Settings` | Pydantic `BaseSettings` class | `env_prefix="BENCH_"`, `env_file=BACKEND_ROOT / ".env"`, `extra="ignore"`. |

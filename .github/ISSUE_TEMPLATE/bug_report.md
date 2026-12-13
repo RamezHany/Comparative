@@ -21,7 +21,7 @@ A clear description of what went wrong and what you expected to happen.
 | System RAM | |
 | Ollama version (`ollama --version`) | |
 | LM Studio version | |
-| `lms` CLI version (`lms version`) | |
+| `lms` CLI version (`lms --version`) | |
 | Backend URL (`BENCH_OLLAMA_BASE_URL`) | |
 | LM Studio URL (`BENCH_LMSTUDIO_BASE_URL`) | |
 
