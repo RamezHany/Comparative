@@ -278,12 +278,28 @@ async def get_installed_model_fit() -> InstalledFitResponse:
     budget = compute_hardware_budget(snapshot)
     models, _statuses = await discover_all_models(include_embeddings=False)
 
+    # Estimates are independent CLI calls; run them concurrently with a cap.
+    semaphore = asyncio.Semaphore(4)
+
+    async def fetch_estimate(key: str) -> tuple[str, Any]:
+        async with semaphore:
+            return key, await _get_lms_estimate(key)
+
+    estimate_keys = [
+        model.model_key
+        for model in models
+        if model.provider == "lmstudio" and model.model_key
+    ]
+    estimates = dict(
+        await asyncio.gather(*(fetch_estimate(key) for key in estimate_keys))
+    )
+
     recommendations: list[InstalledModelFit] = []
     for model in models:
         estimate_source: Literal["lms_estimate", "size_heuristic"] = "size_heuristic"
         vram_mb, total_mb = _estimate_from_size(model)
         if model.provider == "lmstudio" and model.model_key:
-            estimate = await _get_lms_estimate(model.model_key)
+            estimate = estimates.get(model.model_key)
             if estimate is not None:
                 estimate_vram, estimate_total, _verdict = estimate
                 vram_mb = estimate_vram if estimate_vram is not None else (

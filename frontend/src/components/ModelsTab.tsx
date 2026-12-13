@@ -273,13 +273,20 @@ export default function ModelsTab({
               <Pill
                 key={provider}
                 tone={status?.reachable ? "good" : "bad"}
-                title={status?.error ?? status?.source ?? "No status reported"}
+                title={
+                  status?.limited
+                    ? "Limited metadata: LM Studio CLI unavailable"
+                    : (status?.error ?? status?.source ?? "No status reported")
+                }
               >
                 <StatusDot tone={status?.reachable ? "good" : "bad"} />
                 {provider === "ollama" ? "Ollama" : "LM Studio"}:
                 <span className="font-mono">
                   {status?.reachable ? `${status.model_count} models` : "unreachable"}
                 </span>
+                {status?.limited ? (
+                  <span className="font-mono text-accent"> limited</span>
+                ) : null}
               </Pill>
             );
           })}

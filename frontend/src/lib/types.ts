@@ -49,6 +49,7 @@ export interface ProviderStatus {
   model_count: number;
   source: string;
   error: string | null;
+  limited?: boolean;
 }
 
 export interface LifecycleStatus {

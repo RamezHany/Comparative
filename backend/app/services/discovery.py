@@ -132,18 +132,18 @@ def _ollama_model_key(entry: Mapping[str, Any]) -> str:
     return _text(entry.get("name")) or _text(entry.get("model")) or ""
 
 
-def _loaded_key_variants(key: str) -> set[str]:
-    variants = {key}
-    if ":" in key:
-        variants.add(key.split(":", 1)[0])
-    return variants
+def matches_loaded_key(loaded_key: str, model_key: str) -> bool:
+    """Match an exact key or an LM Studio ``key@N`` instance variant."""
+    return loaded_key == model_key or loaded_key.startswith(f"{model_key}@")
 
 
 def ollama_loaded_keys(payload: Any) -> set[str]:
+    """Return exact loaded Ollama keys; tags are never conflated."""
     keys: set[str] = set()
     for entry in _model_list(payload):
         key = _ollama_model_key(entry)
-        keys.update(_loaded_key_variants(key))
+        if key:
+            keys.add(key)
     return keys
 
 
@@ -246,7 +246,7 @@ def parse_ollama_models(
                 max_context_length=details["max_context_length"],
                 trained_for_tool_use=details["trained_for_tool_use"],
                 vision=bool(details["vision"]),
-                is_loaded=bool(loaded & _loaded_key_variants(key)),
+                is_loaded=key in loaded,
                 capabilities=capabilities,
             )
         )
@@ -273,9 +273,11 @@ def parse_lmstudio_models(
     running_payload: Any,
 ) -> list[DiscoveredModel]:
     """Convert real LM Studio CLI/API payloads to discovered models."""
-    loaded_keys = {
-        _lmstudio_model_key(entry) for entry in _model_list(running_payload)
-    }
+    loaded_keys = [
+        _lmstudio_model_key(entry)
+        for entry in _model_list(running_payload)
+        if _lmstudio_model_key(entry)
+    ]
     models: list[DiscoveredModel] = []
     for entry in _model_list(listing_payload):
         key = _lmstudio_model_key(entry)
@@ -299,7 +301,7 @@ def parse_lmstudio_models(
         if is_embedding and "embedding" not in capabilities:
             capabilities.append("embedding")
 
-        is_loaded = key in loaded_keys
+        is_loaded = any(matches_loaded_key(loaded, key) for loaded in loaded_keys)
         state = _text(entry.get("state"))
         if not is_loaded and (tools is not None or state):
             is_loaded = state == "loaded" or bool(
@@ -375,16 +377,28 @@ async def discover_ollama_models() -> tuple[list[DiscoveredModel], ProviderStatu
             tags_payload = tags_response.json()
             ps_payload = ps_response.json()
             show_payloads: dict[str, Any] = {}
-            for entry in _model_list(tags_payload):
-                key = _ollama_model_key(entry)
-                if not key:
-                    continue
-                try:
-                    show_response = await client.post("/api/show", json={"name": key})
-                    show_response.raise_for_status()
-                    show_payloads[key] = show_response.json()
-                except (httpx.HTTPError, ValueError):
-                    show_payloads[key] = {}
+            semaphore = asyncio.Semaphore(8)
+
+            async def fetch_show(key: str) -> tuple[str, Any]:
+                async with semaphore:
+                    try:
+                        show_response = await client.post(
+                            "/api/show", json={"name": key}
+                        )
+                        show_response.raise_for_status()
+                        return key, show_response.json()
+                    except (httpx.HTTPError, ValueError):
+                        return key, {}
+
+            keys = [
+                key
+                for entry in _model_list(tags_payload)
+                if (key := _ollama_model_key(entry))
+            ]
+            for key, payload in await asyncio.gather(
+                *(fetch_show(key) for key in keys)
+            ):
+                show_payloads[key] = payload
             models = parse_ollama_models(tags_payload, ps_payload, show_payloads)
             return models, ProviderStatus(
                 reachable=True, model_count=len(models), source="api"
@@ -393,8 +407,8 @@ async def discover_ollama_models() -> tuple[list[DiscoveredModel], ProviderStatu
         return [], ProviderStatus(reachable=False, error=str(exc), source="api")
 
 
-async def _discover_lmstudio_via_api() -> tuple[Any, Any, str]:
-    """Fall back to the LM Studio HTTP API when the CLI is unavailable."""
+async def _discover_lmstudio_via_api() -> tuple[Any, Any, str, bool]:
+    """Fall back to HTTP, preserving loaded state and metadata when possible."""
     async with httpx.AsyncClient(base_url=settings.lmstudio_base_url, timeout=3.0) as client:
         last_error: Exception | None = None
         for endpoint, source in (
@@ -405,7 +419,10 @@ async def _discover_lmstudio_via_api() -> tuple[Any, Any, str]:
                 response = await client.get(endpoint)
                 response.raise_for_status()
                 payload = response.json()
-                return payload, {}, source
+                # /api/v0/models exposes state, loadedInstances, size and context.
+                # /v1/models is limited to ids, so report that to the UI.
+                limited = source == "api-v1"
+                return payload, ({} if limited else payload), source, limited
             except (httpx.HTTPError, ValueError) as exc:
                 last_error = exc
         raise RuntimeError(f"LM Studio API unreachable: {last_error}")
@@ -436,7 +453,7 @@ async def discover_lmstudio_models() -> tuple[list[DiscoveredModel], ProviderSta
         cli_error = exc
 
     try:
-        listing, running, source = await _discover_lmstudio_via_api()
+        listing, running, source, limited = await _discover_lmstudio_via_api()
     except (httpx.HTTPError, RuntimeError, ValueError, OSError) as exc:
         return [], ProviderStatus(
             reachable=False,
@@ -445,7 +462,7 @@ async def discover_lmstudio_models() -> tuple[list[DiscoveredModel], ProviderSta
         )
     models = parse_lmstudio_models(listing, running)
     return models, ProviderStatus(
-        reachable=True, model_count=len(models), source=source
+        reachable=True, model_count=len(models), source=source, limited=limited
     )
 
 

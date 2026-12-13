@@ -14,6 +14,7 @@ from app.schemas import LifecycleStatus, ProviderType
 from app.services.discovery import (
     decode_cli_json,
     lmstudio_loaded_keys,
+    matches_loaded_key,
     ollama_loaded_keys,
     run_lms,
     validate_model_key,
@@ -22,11 +23,6 @@ from app.services.discovery import (
 _RECLAMATION_DELAY_SEC = 0.5
 _POLL_INTERVAL_SEC = 0.25
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def _matches_loaded_key(key: str, model_key: str) -> bool:
-    """Match a loaded LM Studio key, including its loaded-instance variant suffix."""
-    return key == model_key or key.startswith(f"{model_key}@")
 
 
 class ModelLifecycleManager:
@@ -272,7 +268,7 @@ class ModelLifecycleManager:
                 "load", validate_model_key(model_key), "-y", timeout_sec=timeout_sec
             )
             while not any(
-                _matches_loaded_key(key, model_key)
+                matches_loaded_key(key, model_key)
                 for key in (await self._lmstudio_loaded_keys() or set())
             ):
                 if loop.time() >= deadline:
@@ -304,7 +300,7 @@ class ModelLifecycleManager:
         elif provider == "lmstudio":
             await run_lms("unload", validate_model_key(model_key))
             while any(
-                _matches_loaded_key(key, model_key)
+                matches_loaded_key(key, model_key)
                 for key in (await self._lmstudio_loaded_keys() or set())
             ):
                 if loop.time() >= deadline:

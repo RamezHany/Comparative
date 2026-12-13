@@ -1131,7 +1131,7 @@ def test_benchmark_run_detail_includes_report(
 
 def test_models_endpoint_syncs_loaded_state_from_lifecycle() -> None:
     loaded = LifecycleStatus(
-        loaded_ollama=["model-a@variant-1"],
+        loaded_ollama=["model-a"],
         loaded_lmstudio=["m-x@fp16"],
         clean=False,
     )
