@@ -91,16 +91,25 @@ export default function ComparisonTab({
 
   const csvUrl = scope === "run" && runId ? getRunCsvUrl(runId) : getLeaderboardCsvUrl();
 
-  const columnMax = useMemo(() => {
+  const columnStats = useMemo(() => {
     const profiles = report?.profiles ?? [];
-    const maxes: Record<string, number> = {};
+    const stats: Record<string, number> = {};
+    const numbers = (values: unknown[]) =>
+      values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     for (const key of CATEGORY_KEYS) {
-      maxes[key] = Math.max(0, ...profiles.map((profile) => profile.category_scores[key] ?? 0));
+      const measured = numbers(profiles.map((profile) => profile.category_scores[key]));
+      stats[key] = measured.length ? Math.max(...measured) : 0;
     }
-    maxes.speed = Math.max(0, ...profiles.map((profile) => profile.avg_tokens_per_sec));
-    maxes.latency = Math.max(0, ...profiles.map((profile) => profile.avg_ttft_ms));
-    maxes.memory = Math.max(0, ...profiles.map((profile) => profile.peak_vram_mb));
-    return maxes;
+    stats.speed = Math.max(0, ...numbers(profiles.map((profile) => profile.avg_tokens_per_sec)));
+    const latencies = numbers(profiles.map((profile) => profile.avg_ttft_ms)).filter((v) => v > 0);
+    const memories = numbers(profiles.map((profile) => profile.peak_vram_mb)).filter((v) => v > 0);
+    // Inverted metrics scale against the smallest positive value, so the best
+    // (fastest / smallest) result renders as a full bar.
+    stats.latencyMax = Math.max(0, ...latencies);
+    stats.latencyMin = latencies.length ? Math.min(...latencies) : 0;
+    stats.memoryMax = Math.max(0, ...memories);
+    stats.memoryMin = memories.length ? Math.min(...memories) : 0;
+    return stats;
   }, [report]);
 
   const winnersByModel = useMemo(() => {
@@ -250,7 +259,15 @@ export default function ComparisonTab({
               title="Category Score Matrix & Visual Comparison"
               subtitle="Bars are scaled across the compared models. Latency and memory metrics are inverted so longer bars are always better."
             />
-            <div className="max-w-full overflow-x-auto">
+            <p className="mb-2 text-[11px] text-muted md:hidden">
+              Swipe sideways to see all comparison columns.
+            </p>
+            <div
+              className="max-w-full overflow-x-auto"
+              role="region"
+              aria-label="Comparison matrix, horizontally scrollable"
+              tabIndex={0}
+            >
               <table className="w-full min-w-[1650px] border-collapse text-xs">
                 <caption className="sr-only">
                   Category score and performance matrix for all compared models. Higher bars are better.
@@ -297,7 +314,10 @@ export default function ComparisonTab({
                         <span className="font-mono text-[10px] font-normal text-muted">{profile.provider}</span>
                       </th>
                       {CATEGORY_KEYS.map((key) => {
-                        const value = profile.category_scores[key] ?? 0;
+                        const measured = profile.category_scores[key];
+                        const value = typeof measured === "number" && Number.isFinite(measured)
+                          ? measured
+                          : null;
                         return (
                           <td
                             key={key}
@@ -305,8 +325,8 @@ export default function ComparisonTab({
                           >
                             <ComparisonCell
                               value={value}
-                              display={num(value, 1)}
-                              max={columnMax[key]}
+                              display={value === null ? "–" : num(value, 1)}
+                              max={columnStats[key]}
                               label={`${categoryLabel(key)} score for ${profile.display_name}`}
                             />
                           </td>
@@ -316,15 +336,16 @@ export default function ComparisonTab({
                         <ComparisonCell
                           value={profile.avg_tokens_per_sec}
                           display={num(profile.avg_tokens_per_sec, 1)}
-                          max={columnMax.speed}
+                          max={columnStats.speed}
                           label={`Tokens per second for ${profile.display_name}`}
                         />
                       </td>
                       <td className="px-3 py-2">
                         <ComparisonCell
                           value={profile.avg_ttft_ms}
-                          display={`${num(profile.avg_ttft_ms, 0)} ms`}
-                          max={columnMax.latency}
+                          display={profile.avg_ttft_ms > 0 ? `${num(profile.avg_ttft_ms, 0)} ms` : "–"}
+                          max={columnStats.latencyMax}
+                          min={columnStats.latencyMin}
                           label={`Time to first token for ${profile.display_name}`}
                           invert
                         />
@@ -332,8 +353,9 @@ export default function ComparisonTab({
                       <td className="px-3 py-2">
                         <ComparisonCell
                           value={profile.peak_vram_mb}
-                          display={num(profile.peak_vram_mb, 0)}
-                          max={columnMax.memory}
+                          display={profile.peak_vram_mb > 0 ? num(profile.peak_vram_mb, 0) : "–"}
+                          max={columnStats.memoryMax}
+                          min={columnStats.memoryMin}
                           label={`Peak VRAM for ${profile.display_name}`}
                           invert
                         />
@@ -354,25 +376,31 @@ function ComparisonCell({
   value,
   display,
   max,
+  min = 0,
   label,
   invert = false,
 }: {
-  value: number;
+  value: number | null;
   display: string;
   max: number;
+  min?: number;
   label: string;
   invert?: boolean;
 }) {
-  const normalized =
-    invert && value > 0 && max > 0
-      ? Math.min(100, (max / value) * 100)
-      : max > 0
+  const missing = value === null || !Number.isFinite(value) || (invert && value <= 0);
+  const normalized = missing
+    ? 0
+    : invert && min > 0 && value !== null
+      ? Math.min(100, (min / value) * 100)
+      : !invert && max > 0 && value !== null
         ? Math.min(100, (value / max) * 100)
         : 0;
-  const tone = normalized >= 80 ? "good" : normalized >= 50 ? "warn" : "bad";
+  const tone = missing ? "neutral" : normalized >= 80 ? "good" : normalized >= 50 ? "warn" : "bad";
   return (
     <div>
-      <span className="block font-mono text-[11px] tabular-nums text-ink">{display}</span>
+      <span className={`block font-mono text-[11px] tabular-nums ${missing ? "text-muted" : "text-ink"}`}>
+        {display}
+      </span>
       <Meter value={normalized} label={label} tone={tone} className="mt-1 h-1" />
     </div>
   );

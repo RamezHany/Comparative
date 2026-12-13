@@ -51,7 +51,9 @@ export default function Dashboard() {
   const [comparisonRunId, setComparisonRunId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
+  const [discoveryTick, setDiscoveryTick] = useState(0);
   const activeRunChecked = useRef(false);
+  const wasOnline = useRef(false);
   const tabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
@@ -86,20 +88,33 @@ export default function Dashboard() {
 
   const authReady = auth !== null && (!auth.auth_enabled || auth.authenticated);
 
+  // Retry active-run discovery whenever the backend becomes reachable again,
+  // so a brief outage does not permanently hide a run in progress.
   useEffect(() => {
-    if (!authReady || activeRunChecked.current) return;
+    if (!authReady || backendOnline !== true || activeRunId) return;
+    if (activeRunChecked.current) return;
     activeRunChecked.current = true;
     void getActiveRun()
       .then((response) => {
-        if (!response.active || !response.run) return;
-        setActiveRunId(response.run.id);
-        setActiveRunSnapshot(response.run);
-        setActiveEvents(response.events);
+        if (response.active && response.run) {
+          setActiveRunId(response.run.id);
+          setActiveRunSnapshot(response.run);
+          setActiveEvents(response.events);
+        }
       })
       .catch(() => {
+        // Leave the flag clear so the next connectivity change retries.
+      })
+      .finally(() => {
         activeRunChecked.current = false;
       });
-  }, [authReady]);
+  }, [authReady, backendOnline, discoveryTick, activeRunId]);
+
+  useEffect(() => {
+    const online = backendOnline === true;
+    if (online && !wasOnline.current) setDiscoveryTick((tick) => tick + 1);
+    wasOnline.current = online;
+  }, [backendOnline]);
 
   const checkHealth = useCallback(async () => {
     try {
