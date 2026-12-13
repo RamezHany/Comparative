@@ -173,6 +173,10 @@ The landing page at <https://ramezhany.github.io/ai-local-bench/> is published b
 
 The same workflow triggers on `workflow_dispatch` for manual redeploys. Workflow actions are pinned to full commit SHAs and kept current by `.github/dependabot.yml`. CI runs tests, lint, typecheck, and build on every push and pull request via `.github/workflows/ci.yml`.
 
+### Repository social preview
+
+`assets/social-preview.png` is a ready-to-upload 1280×640 branded image matching the landing page. A repository administrator must set it in **Settings → General → Social preview → Upload image**; this is a repository setting and cannot be applied from a pull request.
+
 ## Project Layout
 
 - `backend/app/api/routes.py`: HTTP endpoints.
@@ -186,6 +190,8 @@ The same workflow triggers on `workflow_dispatch` for manual redeploys. Workflow
 ## Sponsorship & Support
 
 If this project saves you time, you can support the maintainer through [GitHub Sponsors](https://github.com/sponsors/RamezHany). Active and optional sponsorship platforms are listed in [.github/FUNDING.yml](.github/FUNDING.yml). Maintainers and contributors can uncomment and fill in their own handles there.
+
+The maintainer is [Ramez Hany](https://ramez-hany.com) — [GitHub](https://github.com/RamezHany) and [LinkedIn](https://www.linkedin.com/in/rramezhany/).
 
 For bugs and ideas, open an issue with [the bug report](.github/ISSUE_TEMPLATE/bug_report.md) or [feature request](.github/ISSUE_TEMPLATE/feature_request.md) template. Pull requests should follow [the PR template](.github/PULL_REQUEST_TEMPLATE.md).
 
