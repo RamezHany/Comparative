@@ -26,7 +26,7 @@ from app.finder_schemas import (
     InstalledModelFit,
 )
 from app.schemas import DiscoveredModel, HardwareSnapshot
-from app.services.discovery import discover_all_models, run_lms
+from app.services.discovery import discover_all_models, run_lms, validate_model_key
 from app.services.hardware import get_hardware_snapshot
 
 logger = logging.getLogger(__name__)
@@ -257,7 +257,10 @@ async def _get_lms_estimate(
         return cached[1]
     try:
         output = await run_lms(
-            "load", model_key, "--estimate-only", timeout_sec=_ESTIMATE_TIMEOUT_SEC
+            "load",
+            validate_model_key(model_key),
+            "--estimate-only",
+            timeout_sec=_ESTIMATE_TIMEOUT_SEC,
         )
     except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as exc:
         logger.debug("LM Studio estimate unavailable for %s: %s", model_key, exc)

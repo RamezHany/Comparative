@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 from collections.abc import Mapping
 from typing import Any
@@ -57,6 +58,16 @@ def _model_list(payload: Any) -> list[Mapping[str, Any]]:
         if payload:
             return [payload]
     return []
+
+
+_MODEL_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$")
+
+
+def validate_model_key(key: str) -> str:
+    """Reject provider keys that could be parsed as CLI flags or injected."""
+    if not _MODEL_KEY_RE.fullmatch(key):
+        raise ValueError(f"Unsafe model key for CLI use: {key!r}")
+    return key
 
 
 def decode_cli_json(text: str) -> Any:
@@ -334,7 +345,14 @@ async def run_lms(*args: str, timeout_sec: float = 5.0) -> str:
         stderr=asyncio.subprocess.PIPE,
         creationflags=_SUBPROCESS_FLAGS,
     )
-    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_sec)
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(), timeout=timeout_sec
+        )
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.wait()
+        raise
     output = stdout.decode("utf-8", errors="replace")
     if process.returncode != 0:
         message = stderr.decode("utf-8", errors="replace").strip()
@@ -397,10 +415,17 @@ async def discover_lmstudio_models() -> tuple[list[DiscoveredModel], ProviderSta
     """Discover LM Studio models from lms CLI, falling back to its HTTP API."""
     cli_error: Exception | None = None
     try:
-        listing_text, running_text = await asyncio.gather(
+        results = await asyncio.gather(
             run_lms("ls", "--json"),
             run_lms("ps", "--json"),
+            return_exceptions=True,
         )
+        if any(isinstance(result, BaseException) for result in results):
+            first_error = next(
+                result for result in results if isinstance(result, BaseException)
+            )
+            raise first_error
+        listing_text, running_text = results
         listing = decode_cli_json(listing_text)
         running = decode_cli_json(running_text)
         models = parse_lmstudio_models(listing, running)
