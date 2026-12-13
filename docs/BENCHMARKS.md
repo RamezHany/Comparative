@@ -58,8 +58,8 @@ Scoring checks:
 - Diagnosis terms (mobile, pricing, checkout, conversion): up to 12 points.
 - Answer of at least 500 characters: 5 points.
 - Numeric grounding: up to 12 points.
+- This task's rubric has an explicit maximum of **90 points**; a perfect answer receives 90.
 
-### Task `seo_article_writing`
 
 Category `content_seo`. Required tools: `seo_get_keyword_rankings` and `seo_get_internal_links`. Up to 2 turns.
 
@@ -95,7 +95,7 @@ The model receives a buggy Python module and returns one complete corrected modu
 Scoring checks:
 
 - A Python code block is required. No block scores 0.
-- Syntax error after parsing: 10 points. Valid syntax plus the expected class and methods: 20 points.
+- Syntax error after parsing: 10 points. Valid syntax earns a base of 20 points; the expected class and methods are required for the public-API points, not for that base.
 - Public API present: 10 points.
 - Five behavioral checks run in a fresh temporary directory with `python -I` and a five second timeout: 70 points, 14 per check. The checks cover constructor validation, the basic limit, the half-open boundary, stale cleanup, and retry-after calculation.
 - A timeout or crash scores 0 for the subprocess portion. Prose inside the code block does not help, because the extracted module is executed directly.
@@ -104,9 +104,9 @@ Scoring checks:
 
 Category `coding_ui`.
 
-The model returns one `tsx` fenced block containing a complete `ModelComparisonCard` React, TypeScript, and Tailwind CSS component. It must declare typed props (`modelName`, `provider`, `score`, `tokensPerSec`, `isSelected`, `onSelect`), use a semantic `<button>` with `onClick` and `aria-pressed`, include at least two distinct `aria-*` attributes, use a responsive CSS grid with an `sm:` or `md:` breakpoint, apply dark slate or gray surface classes, show labeled metrics with units, and import only React.
+The model returns one fenced code block containing a complete `ModelComparisonCard` React, TypeScript, and Tailwind CSS component. `tsx` is preferred; `typescript`, `jsx`, `ts`, or an untagged block also work. It must declare typed props (`modelName`, `provider`, `score`, `tokensPerSec`, `isSelected`, `onSelect`), use a semantic `<button>` with `onClick` and `aria-pressed`, include at least two distinct `aria-*` attributes, use a responsive CSS grid with an `sm:`, `md:`, or `lg:` breakpoint, apply dark slate or gray surface classes, show labeled metrics with units, and import only React.
 
-Scoring checks: code block present, typed props (10), required prop names (up to 12), component name (5), distinct ARIA attributes (up to 16), button (5), click handler (5), responsive classes (10), dark surface (10), metric labels (5), and self-contained imports (5).
+Scoring checks: a code block earns a base of 15, then typed props (10), required prop names (up to 12), component name (5), distinct ARIA attributes (up to 16), button (5), click handler (5), responsive classes (10), dark surface (10), metric labels (5), and React-only self-contained imports (5, only when imports are present). The explicit maximum is **98 points**.
 
 ### Task `coding_architecture_plan`
 
@@ -114,7 +114,7 @@ Category `planning`.
 
 The model writes a concrete English plan for adding scheduled recurring benchmarks and webhook alerts. It needs explicit sections for a SQLite schema with `CREATE TABLE` statements for schedules, runs, and webhook delivery attempts; REST endpoints with methods, paths, bodies, responses, and status codes for create, list, update, delete, and trigger-now; a background worker with polling, a SQLite lock or lease, queue ordering, and the strict sequential guarantee; an idempotency key with duplicate suppression; a retry policy with exact intervals, maximum attempts, and retryable failures; and edge cases including downtime, overlapping triggers, unload failures, unreachable webhooks, and clock changes. At least one SQL block and one JSON example are required.
 
-Scoring checks: six named sections (up to 48), `CREATE TABLE` present (10), a valid JSON block (10), numeric policy details (12), a statement of the sequential guarantee (5), and an answer of at least 1200 characters (5). Vague high-level prose is not sufficient.
+Scoring checks: six named sections (up to 48), `CREATE TABLE` present (10), a valid JSON block (10), numeric policy details (12), a statement of the sequential guarantee (5), and an answer of at least 1200 characters (5). The explicit maximum is **90 points**. Vague high-level prose is not sufficient.
 
 ## Suite 3: Ideation & Product Strategy
 
@@ -124,7 +124,7 @@ Category `ideation`. No tools.
 
 The model produces exactly five distinct growth and product experiments for an open-source local AI developer tool. Each numbered item needs a `Name`, a `Hypothesis` with expected direction and magnitude, an `Implementation scope` naming files, surfaces, or channels plus estimated engineering days, a `Primary KPI` with baseline and target, and an `Impact vs effort` ranking from 1 to 5 with a one-line justification. The five ideas must use different acquisition, activation, or retention loops, total at least 400 words in English, and avoid repeated hypothesis wording.
 
-Scoring checks: numbered items (up to 20), the four labeled fields (up to 16), five distinct names (10), at least five distinctive numbers (10), word count up to 400 (10), rankings 1 through 5 present (10), and an engineering-day estimate (10).
+Scoring checks: numbered items (up to 20), the four labeled fields (up to 16), five distinct names (10), at least five distinctive numbers (10), word count up to 400 (10), rankings 1 through 5 present (10), and an engineering-day estimate (10). The explicit maximum is **96 points**.
 
 ## Suite 4: Multi-Tool Calling & Orchestration
 
@@ -170,7 +170,7 @@ Scoring checks: numeric proximity to the target severity levels up to 75 points;
 
 ## Suite 6: 3D Graphics (Three.js + GSAP) & Blender MCP
 
-Three tasks cover web-based 3D scenes and a tool-driven Blender scene. The two Three.js tasks are parsed from a fenced `tsx`, `ts`, or `js` code block; the Blender task runs against a built-in in-memory MCP sandbox.
+Three tasks cover web-based 3D scenes and a tool-driven Blender scene. The two Three.js tasks accept fenced `tsx`, `ts`, `jsx`, `js`, and `html` code blocks; the Blender task runs against a built-in in-memory MCP sandbox.
 
 ### Task `threejs_gsap_card`
 
@@ -204,9 +204,10 @@ All evaluators live in `backend/app/benchmarks/evaluator.py` and return an `Eval
 
 A few shared mechanisms matter:
 
-- **Code blocks**: fenced blocks are extracted by language tag. The bugfix needs `python`, the UI task needs `tsx`, the JSON-LD task needs `application/ld+json`.
+- **Code blocks**: fenced blocks are extracted by language tag. The bugfix needs `python`; the JSON-LD task needs `application/ld+json`. The UI task prefers `tsx` and also accepts `typescript`, `jsx`, `ts`, or an untagged block. The Three.js tasks accept `tsx`, `ts`, `jsx`, `js`, and `html`.
 - **Distinctive numbers**: a claim is a number with at least three characters or a decimal point. Commas and trailing zeros are normalized.
-- **Grounding ratio**: the evaluator collects numeric values from tool results and sandbox fixtures, including percentage and comma-formatted variants, and divides the number of grounded claims by all distinctive claims in the answer. An answer with no numeric claims scores zero on grounding.
+- **Grounding ratio**: the evaluator collects numeric values only from tool results returned in the run's trace, including percentage and comma-formatted variants, and divides the number of grounded claims by all distinctive claims in the answer. Static fixture values a tool did not return are never credited. An answer with no numeric claims scores zero on grounding.
+- **Per-task maxima**: most rubrics total 100, but `ga_mcp_monitoring` and `coding_architecture_plan` cap at 90, `ideation_growth` at 96, and `coding_ui_component` at 98. The evaluator returns the explicit cap for each task and scores are never normalized above it.
 - **Pass threshold**: `score >= 60.0`. A failed inference can still produce a stored result with a zero score and an error, so runs remain auditable.
 - **Fallback scorer**: a newly added task without a dedicated evaluator gets a simple word-count score so the pipeline still produces bounded feedback.
 

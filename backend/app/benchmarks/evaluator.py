@@ -154,15 +154,12 @@ def _flatten_values(value: Any) -> list[Any]:
 
 
 def _ground_truth(
-    trace: list[dict[str, Any]], environment: ToolEnvironment | None
+    trace: list[dict[str, Any]], _environment: ToolEnvironment | None
 ) -> set[str]:
-    """Collect every numeric value the model was actually shown by the tools."""
+    """Collect numeric values actually returned by tools in this run's trace."""
     values: list[Any] = []
     for call in trace:
         values.extend(_flatten_values(_result(call)))
-    if environment is not None:
-        for attribute in ("PAGES", "KEYWORDS", "TRAFFIC", "LANDING_PAGES", "FUNNELS"):
-            values.extend(_flatten_values(getattr(environment, attribute, None)))
     ground: set[str] = set()
     for value in values:
         ground.update(_variants(value))
@@ -188,8 +185,10 @@ _RATE_LIMITER_TESTS = '''
 import importlib.util
 import sys
 
-token = sys.argv[1]
-solution_path = sys.argv[2]
+token = "__BENCH_TOKEN__"
+solution_path = sys.argv[1]
+# The secret is embedded in this harness file, not exposed in argv or env.
+sys.argv[1:] = []
 spec = importlib.util.spec_from_file_location("solution", solution_path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -277,10 +276,12 @@ def _run_rate_limiter_tests(code: str) -> dict[str, Any]:
         solution = root / "solution.py"
         harness = root / "harness.py"
         solution.write_text(code, encoding="utf-8")
-        harness.write_text(_RATE_LIMITER_TESTS, encoding="utf-8")
+        harness.write_text(
+            _RATE_LIMITER_TESTS.replace("__BENCH_TOKEN__", token), encoding="utf-8"
+        )
         try:
             completed = subprocess.run(
-                [sys.executable, "-I", str(harness), token, str(solution)],
+                [sys.executable, "-I", str(harness), str(solution)],
                 capture_output=True,
                 text=True,
                 timeout=5.0,
@@ -376,11 +377,17 @@ def _evaluate_seo_audit(
     state = environment.page_state("/pricing") if isinstance(
         environment, ToolEnvironment
     ) and hasattr(environment, "page_state") else None
+    successful_updates = [
+        call
+        for call in updates
+        if _result(call).get("status") == "updated" and _arg(call, "url") == "/pricing"
+    ]
     mutated = bool(
         state
-        and updates
-        and state.get("title") == _arg(updates[-1], "title")
-        and state.get("meta_description") == _arg(updates[-1], "meta_description")
+        and successful_updates
+        and state.get("title") == _arg(successful_updates[-1], "title")
+        and state.get("meta_description")
+        == _arg(successful_updates[-1], "meta_description")
     )
     mutation_points = 10 if mutated else 0
     expected = _present_figures(output, {"412", "3200", "0.18", "54", "2400"})
@@ -470,7 +477,7 @@ def _evaluate_ga_monitoring(
         "figures_found": sorted(figures),
         "grounding_ratio": round(grounding, 3),
     }
-    return score, 100.0, breakdown
+    return score, 90.0, breakdown
 
 
 def _evaluate_seo_article(
@@ -572,7 +579,7 @@ def _evaluate_ui_component(
     code = blocks[0] if blocks else ""
     breakdown: dict[str, Any] = {"tsx_block": bool(blocks)}
     if not blocks:
-        return 0.0, 100.0, breakdown
+        return 0.0, 98.0, breakdown
     lowered = code.lower()
     typed_points = (
         10
@@ -599,7 +606,9 @@ def _evaluate_ui_component(
     dark_points = 10 if re.search(r"(bg-(slate|gray|zinc)-[89]00|dark:)", code) else 0
     metric_points = 5 if "score" in lowered and re.search(r"tok|token", lowered) else 0
     imports = re.findall(r"from\s+['\"]([^'\"]+)['\"]", code)
-    self_contained_points = 5 if all(name.lower() == "react" for name in imports) else 0
+    self_contained_points = (
+        5 if imports and all(name.lower() == "react" for name in imports) else 0
+    )
     score = (
         15
         + typed_points
@@ -622,7 +631,7 @@ def _evaluate_ui_component(
             "dark_surface": dark_points > 0,
         }
     )
-    return score, 100.0, breakdown
+    return score, 98.0, breakdown
 
 
 def _evaluate_architecture_plan(
@@ -669,7 +678,7 @@ def _evaluate_architecture_plan(
         "numeric_policy": bool(detail_points),
         "sequential_guarantee": bool(sequence_points),
     }
-    return score, 100.0, breakdown
+    return score, 90.0, breakdown
 
 
 def _evaluate_ideation(
@@ -710,7 +719,7 @@ def _evaluate_ideation(
         "fields_present": {field: field in lowered for field in fields},
         "word_count": words,
     }
-    return score, 100.0, breakdown
+    return score, 96.0, breakdown
 
 
 def _evaluate_multi_tool(
@@ -749,18 +758,14 @@ def _evaluate_multi_tool(
         ),
         None,
     )
-    valid_after = any(
-        index > invalid_index
-        and _result(call).get("ok")
+    valid_query = any(
+        _result(call).get("ok")
         and _result(call).get("table") in {"accounts", "subscriptions"}
-        for index, call in enumerate(db_calls)
-        if invalid_index is not None
+        for call in db_calls
     )
-    recovery_points = 0
-    if invalid_index is not None and valid_after:
-        recovery_points = 10
-    elif any(_result(call).get("ok") for call in db_calls):
-        recovery_points = 6
+    # A successful query earns full recovery points regardless of whether the
+    # model first hit a schema hint: first-try success must not be penalized.
+    recovery_points = 10 if valid_query else 0
     calendar_ok = any(
         bool(_arg(call, "attendees"))
         and bool(_arg(call, "datetime"))
@@ -1108,8 +1113,13 @@ def _evaluate_system1_decisions(
         spec = raw_spec if isinstance(raw_spec, Mapping) else {}
         question_type = str(spec.get("type") or "")
         raw_answer = answers.get(question_id)
-        answer = raw_answer if isinstance(raw_answer, Mapping) else {}
         value_key = value_keys.get(question_type, "")
+        # A flat answer map uses the question type's value directly.
+        answer = (
+            raw_answer
+            if isinstance(raw_answer, Mapping)
+            else {value_key: raw_answer, "type": question_type}
+        )
         value = answer.get(value_key)
         type_ok = not bool(answer.get("type")) or answer.get("type") == question_type
         target = expected.get(question_id)

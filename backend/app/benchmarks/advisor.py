@@ -203,12 +203,9 @@ def build_report(
         }
 
     def _group_value(profile: Mapping[str, Any], categories: tuple[str, ...]) -> float:
-        values = [
-            profile["category_scores"][name]
-            for name in categories
-            if name in profile["category_scores"]
-        ]
-        return sum(values) / len(values) if values else 0.0
+        # Missing categories score zero so a partial run cannot win a group.
+        scores = profile.get("category_scores") or {}
+        return sum(float(scores.get(name, 0.0)) for name in categories) / len(categories)
 
     winners: dict[str, Any] = {
         "best_overall": _winner(

@@ -131,9 +131,14 @@ class ToolEnvironment:
         return name in self._handlers
 
     async def execute(
-        self, name: str, arguments: Mapping[str, Any] | None = None
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None = None,
+        allowed: set[str] | None = None,
     ) -> dict[str, Any]:
         """Execute a tool, returning an error payload instead of raising."""
+        if allowed is not None and name not in allowed:
+            return {"ok": False, "error": f"Unavailable tool '{name}' for this task."}
         handler = self._handlers.get(name)
         if handler is None:
             available = ", ".join(sorted(self._handlers))
