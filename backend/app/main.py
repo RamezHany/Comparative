@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import hmac
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.finder_routes import router as finder_router
 from app.api.routes import router
 from app.config import settings
 from app.db import db, init_db
+from app.services.auth import CSRF_COOKIE_NAME
 
 
 @asynccontextmanager
@@ -35,8 +39,28 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
 )
+
+
+@app.middleware("http")
+async def csrf_protection(request: Request, call_next: Any) -> Any:
+    """Require a double-submit token for cookie-authenticated mutations."""
+    if (
+        settings.auth_enabled
+        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and request.cookies.get(settings.auth_cookie_name)
+        and request.url.path not in {"/api/auth/login", "/api/csp-report"}
+    ):
+        cookie_token = request.cookies.get(CSRF_COOKIE_NAME, "")
+        header_token = request.headers.get("X-CSRF-Token", "")
+        if not cookie_token or not hmac.compare_digest(cookie_token, header_token):
+            return JSONResponse(
+                status_code=403, content={"detail": "CSRF token missing or invalid"}
+            )
+    return await call_next(request)
+
+
 app.include_router(router)
 app.include_router(finder_router)

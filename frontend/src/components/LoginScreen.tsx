@@ -12,7 +12,10 @@ interface LoginScreenProps {
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 401) {
-    return "Invalid username or password. Check the credentials in backend/.env and try again.";
+    return "Invalid username or password. Contact the dashboard administrator if you do not know the credentials.";
+  }
+  if (error instanceof ApiError && error.status === 429) {
+    return "Too many failed attempts. Wait a moment before trying again.";
   }
   if (error instanceof ApiError && error.status === 0) {
     return "The backend service is unreachable. Start the FastAPI service and try again.";
@@ -99,9 +102,8 @@ export default function LoginScreen({ onAuthenticated }: LoginScreenProps) {
           </Button>
 
           <p className="text-[11px] leading-relaxed text-muted">
-            Credentials come from <code className="font-mono text-accent">backend/.env</code>:{" "}
-            <code className="font-mono text-ink">BENCH_AUTH_USERNAME</code> and{" "}
-            <code className="font-mono text-ink">BENCH_AUTH_PASSWORD</code>.
+            Contact the dashboard administrator if you do not have the sign-in
+            credentials.
           </p>
         </form>
       </Card>

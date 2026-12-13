@@ -112,9 +112,7 @@ class AuthStatusResponse(BaseModel):
 
 
 class LoginResponse(AuthStatusResponse):
-    """Successful login payload, including the signed session token."""
-
-    token: str
+    """Successful login payload; the session token stays in an HttpOnly cookie."""
 
 
 class BenchmarkTaskInfo(BaseModel):

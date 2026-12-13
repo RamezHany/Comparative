@@ -128,7 +128,7 @@ Shared Pydantic v2 models. `ProviderType` is `Literal["ollama", "lmstudio"]`.
 | `HealthResponse` | `status`, `service`, `timestamp` |
 | `LoginRequest` | `username`, `password` |
 | `AuthStatusResponse` | `auth_enabled`, `authenticated`, `username` |
-| `LoginResponse` | Extends `AuthStatusResponse` with `token` |
+| `LoginResponse` | Extends `AuthStatusResponse`; the session token stays in an HttpOnly cookie |
 | `BenchmarkTaskInfo` | `id`, `title`, `category`, `uses_tools`, `tool_env` |
 | `BenchmarkSuiteInfo` | `id`, `title`, `description`, `task_count`, `tasks` |
 | `BenchmarkSuiteListResponse` | `suites`, `total_tasks` |
@@ -420,7 +420,7 @@ TypeScript mirror of the FastAPI contracts. Exported types and interfaces: `Prov
 
 ### `frontend/src/lib/api.ts`
 
-Typed HTTP client. `API_BASE` is exported; `BENCHMARK_EVENT_NAMES` mirrors the event names above. The bearer token lives in `sessionStorage` under `bench_auth_token`; `setAuthToken()`, `onAuthExpired()`, and `withToken()` handle auth for fetch, CSV links, and `EventSource`. `ApiError` normalizes failures, including the `"The backend service is unreachable."` case. `requestJson()` sends `credentials: "include"` and dispatches `bench:auth-expired` on a protected 401.
+Typed HTTP client. `API_BASE` is exported for display; `BENCHMARK_EVENT_NAMES` mirrors the event names above. Requests are same-origin by default through the Next.js `/api` rewrite and rely on the HttpOnly session cookie; `onAuthExpired()` dispatches `bench:auth-expired` on a protected 401, and mutating requests send `X-CSRF-Token` from the `bench_csrf` cookie. CSV links and `EventSource` URLs never contain a token. `ApiError` normalizes failures, including the `"The backend service is unreachable."` case.
 
 Exported calls:
 
