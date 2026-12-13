@@ -76,17 +76,28 @@ WINNER_TAGS = (
 )
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_cell(text: str) -> str:
+    """Neutralize spreadsheet formulas in model-controlled cell text."""
+    if text and text[0] in _FORMULA_PREFIXES:
+        return f"'{text}"
+    return text
+
+
 def _number(value: Any, digits: int = 2) -> str:
     if value is None or value == "":
         return ""
     try:
-        return f"{round(float(value), digits):g}"
+        rendered = f"{round(float(value), digits):g}"
     except (TypeError, ValueError):
-        return str(value)
+        rendered = str(value)
+    return _safe_cell(rendered)
 
 
 def _text(value: Any) -> str:
-    return "" if value is None else str(value)
+    return "" if value is None else _safe_cell(str(value))
 
 
 def _boolean(value: Any) -> str:

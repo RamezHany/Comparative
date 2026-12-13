@@ -47,6 +47,7 @@ from app.services.auth import (
     verify_credentials,
 )
 from app.services.discovery import discover_all_models
+from app.services.errors import safe_message
 from app.services.hardware import get_hardware_snapshot
 from app.services.lifecycle import lifecycle_manager
 
@@ -227,7 +228,7 @@ async def load_model(request: ModelActionRequest) -> ModelActionResponse:
             request.provider, request.model_key
         )
     except (OSError, RuntimeError, ValueError) as exc:
-        error = str(exc)
+        error = safe_message(exc, "Model action")
     lifecycle = await lifecycle_manager.get_loaded_models()
     return ModelActionResponse(
         provider=request.provider,
@@ -251,7 +252,7 @@ async def unload_model(request: ModelActionRequest) -> ModelActionResponse:
     try:
         await lifecycle_manager.unload_model(request.provider, request.model_key)
     except (OSError, RuntimeError, ValueError) as exc:
-        error = str(exc)
+        error = safe_message(exc, "Model action")
     lifecycle = await lifecycle_manager.get_loaded_models()
     return ModelActionResponse(
         provider=request.provider,
@@ -274,7 +275,7 @@ async def unload_all_models() -> ModelActionResponse:
     try:
         await lifecycle_manager.unload_all()
     except (OSError, RuntimeError, ValueError) as exc:
-        error = str(exc)
+        error = safe_message(exc, "Model action")
     lifecycle = await lifecycle_manager.get_loaded_models()
     return ModelActionResponse(
         action="unload-all",
@@ -317,9 +318,13 @@ async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSumma
             request.mode, request.model_ids, request.suite_ids, request.task_ids
         )
     except RunConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=409, detail=safe_message(exc, "Run conflict")
+        ) from exc
     except (ValueError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400, detail=safe_message(exc, "Run request")
+        ) from exc
     return BenchmarkRunSummary(**created)
 
 

@@ -26,6 +26,7 @@ from app.schemas import (
 from app.services.discovery import discover_all_models
 from app.services.hardware import HardwareSampler
 from app.services.inference import InferenceClient, InferenceResult
+from app.services.errors import safe_message
 from app.services.lifecycle import ModelLifecycleManager, lifecycle_manager as global_lifecycle
 
 TERMINAL_EVENTS = frozenset({"run_completed", "run_failed", "run_cancelled"})
@@ -316,10 +317,10 @@ class BenchmarkRunner:
                         )
                     summary["models_completed"] += 1
                 except Exception as exc:  # One model must not abort the whole run.
-                    message = f"{model.id}: {exc}"
-                    summary["errors"].append(message)
+                    safe = safe_message(exc, "Model execution")
+                    summary["errors"].append(f"{model.id}: {safe}")
                     await self._emit(
-                        run_id, "model_error", {"model_id": model.id, "error": str(exc)}
+                        run_id, "model_error", {"model_id": model.id, "error": safe}
                     )
                 finally:
                     await self._emit(
@@ -333,15 +334,15 @@ class BenchmarkRunner:
                         await self.lifecycle_manager.unload_all()
                         clean = (await self.lifecycle_manager.get_loaded_models()).clean
                     except Exception as exc:
-                        unload_error = str(exc)
-                        summary["errors"].append(f"{model.id} unload: {exc}")
+                        unload_error = safe_message(exc, "Model unload")
+                        summary["errors"].append(f"{model.id} unload: {unload_error}")
                     await self._emit(
                         run_id,
                         "model_unloaded",
                         {"model_id": model.id, "clean": clean, "error": unload_error},
                     )
         except Exception as exc:
-            error = str(exc)
+            error = safe_message(exc, "Benchmark run")
         finally:
             if summary["tasks_total"]:
                 summary["average_score"] = round(
@@ -437,7 +438,7 @@ class BenchmarkRunner:
                 results = [result]
                 output = result.text
         except Exception as exc:
-            task_error = str(exc)
+            task_error = safe_message(exc, "Task execution")
         finally:
             await sampler.stop()
         telemetry = sampler.summary()
