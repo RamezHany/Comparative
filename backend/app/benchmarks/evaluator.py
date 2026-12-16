@@ -509,7 +509,8 @@ def _evaluate_seo_article(
         url
         for url in approved_urls
         if re.search(
-            rf"(?<![A-Za-z0-9_-]){re.escape(url)}(?![A-Za-z0-9_-])", link_text
+            rf"(?<![A-Za-z0-9_:/.-]){re.escape(url)}(?![A-Za-z0-9_/-])",
+            link_text,
         )
     }
     link_points = min(len(used_links), 2) * 5

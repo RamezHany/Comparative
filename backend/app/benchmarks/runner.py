@@ -75,6 +75,7 @@ class BenchmarkRunner:
         self.lifecycle_manager = lifecycle or global_lifecycle
         self.discover = discover or discover_all_models
         self._active_run_id: str | None = None
+        self._active_task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self._history: dict[str, list[BenchmarkEvent]] = defaultdict(list)
         self._subscribers: dict[str, set[asyncio.Queue[BenchmarkEvent | None]]] = (
@@ -133,8 +134,14 @@ class BenchmarkRunner:
                 worker_id=WORKER_ID,
             )
             self._active_run_id = run_id
-            asyncio.create_task(
+            task = asyncio.create_task(
                 self._execute(run_id, models, tasks, selected_suites, selected_tasks)
+            )
+            self._active_task = task
+            task.add_done_callback(
+                lambda completed: setattr(self, "_active_task", None)
+                if self._active_task is completed
+                else None
             )
             return {
                 "id": run_id,
@@ -255,7 +262,11 @@ class BenchmarkRunner:
                 if event.event in TERMINAL_EVENTS:
                     return
         finally:
-            self._subscribers[run_id].discard(queue)
+            subscribers = self._subscribers.get(run_id)
+            if subscribers is not None:
+                subscribers.discard(queue)
+                if not subscribers:
+                    self._subscribers.pop(run_id, None)
 
     async def event_stream(self, run_id: str) -> AsyncIterator[str]:
         """Serialize benchmark events as Server-Sent Events."""
@@ -315,7 +326,8 @@ class BenchmarkRunner:
                         await self._run_task(
                             run_id, model, task, load_time_ms, summary
                         )
-                    summary["models_completed"] += 1
+                    if not self._cancelled(run_id):
+                        summary["models_completed"] += 1
                 except Exception as exc:  # One model must not abort the whole run.
                     safe = safe_message(exc, "Model execution")
                     summary["errors"].append(f"{model.id}: {safe}")

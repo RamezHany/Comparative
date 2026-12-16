@@ -123,7 +123,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_auth(self) -> Settings:
-        """Fail at startup on unsafe auth or CORS settings."""
+        """Fail at startup on unsafe auth or CORS settings and normalize relative paths."""
+        if not self.db_path.is_absolute():
+            self.db_path = BACKEND_ROOT / self.db_path
+        if self.auth_token_ttl_sec <= 0:
+            raise ValueError("BENCH_AUTH_TOKEN_TTL_SEC must be a positive integer.")
         validate_auth_config(self.auth_username, self.auth_password, self.auth_secret)
         if "*" in self.cors_origins:
             raise ValueError(
