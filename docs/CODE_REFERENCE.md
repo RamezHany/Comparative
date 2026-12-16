@@ -54,7 +54,7 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 | `detect_lms_cli()` | function | Returns `shutil.which("lms")`, the executable default install path (`~/.lmstudio/bin/lms.exe` on Windows, `~/.lmstudio/bin/lms` on POSIX), or `lms` when none is found. |
 | `detect_ollama_cli()` | function | Returns `shutil.which("ollama")` or the literal `"ollama"`. |
 | `BACKEND_ROOT` | constant | `Path(__file__).resolve().parent.parent`, i.e. `backend/`. |
-| `Settings` | Pydantic `BaseSettings` class | `env_prefix="BENCH_"`, `env_file=BACKEND_ROOT / ".env"`, `extra="ignore"`. |
+| `Settings` | Pydantic `BaseSettings` class | `env_prefix="BENCH_"`, `env_file=BACKEND_ROOT / ".env"`, `extra="forbid"`. |
 | `settings` | module object | Process-wide `Settings()` instance. |
 
 `Settings` fields and defaults:
@@ -71,7 +71,7 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 | `auth_password` | `str` | `""` |
 | `auth_secret` | `str` | `""` (required when login is enabled; must be at least 32 characters and not a known placeholder) |
 | `auth_cookie_name` | `str` | `bench_session` |
-| `auth_token_ttl_sec` | `int` | `604800` |
+| `auth_token_ttl_sec` | `int` | `86400` |
 
 `Settings.auth_enabled` is a property: it is true only when `auth_username.strip()` and `auth_password` are both non-empty. `BENCH_AUTH_SECRET` signs tokens but does not by itself enable authentication.
 
@@ -164,7 +164,7 @@ Stateless HMAC-signed session tokens and the FastAPI auth dependency.
 | `create_token(username)` | Builds `base64url(payload).signature` with `sub` and `exp` claims. |
 | `verify_token(token)` | Validates signature, expiry, and subject; returns the username or `None`. |
 | `verify_credentials(username, password)` | Constant-time comparison with configured credentials. |
-| `token_candidates(request)` | Collects tokens from the `bench_session` cookie, `Authorization: Bearer`, and the `token` query parameter, in that order. |
+| `token_candidates(request)` | Collects tokens from the `bench_session` cookie and `Authorization: Bearer` header, in that order; query strings are never accepted. |
 | `authenticated_username(request)` | First valid username among the candidates. |
 | `require_auth(request)` | Dependency that allows all requests when auth is off and raises HTTP 401 otherwise. |
 
@@ -404,13 +404,13 @@ UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `W
 
 ### `backend/app/main.py`
 
-Creates `app = FastAPI(title="AI Local Bench API", version="1.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and all methods/headers. Both `router` and `finder_router` are included.
+Creates `app = FastAPI(title="AI Local Bench API", version="1.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and allows methods `GET`, `POST`, `OPTIONS` and headers `Content-Type`, `Authorization`, `X-CSRF-Token`. Both `router` and `finder_router` are included.
 
 ---
 
 ## Frontend module map
 
-The frontend is a single Next.js App Router page: `frontend/src/app/page.tsx` renders `Dashboard`; `frontend/src/app/layout.tsx` and `frontend/src/app/globals.css` provide the shell and theme. The API base comes from `process.env.NEXT_PUBLIC_API_BASE`, defaulting to `http://127.0.0.1:8000`.
+The frontend is a single Next.js App Router page: `frontend/src/app/page.tsx` renders `Dashboard`; `frontend/src/app/layout.tsx` and `frontend/src/app/globals.css` provide the shell and theme. API requests default to same-origin `/api` calls rewritten by Next.js to `BENCH_BACKEND_ORIGIN` (`http://127.0.0.1:8000` by default), with an optional `NEXT_PUBLIC_API_BASE` override.
 
 ### `frontend/src/lib/types.ts`
 
