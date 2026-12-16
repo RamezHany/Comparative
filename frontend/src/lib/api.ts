@@ -222,11 +222,11 @@ export function getLeaderboard(): Promise<LeaderboardResponse> {
 }
 
 export function getRunCsvUrl(runId: string): string {
-  return `${API_BASE}/benchmarks/runs/${encodeURIComponent(runId)}/export.csv`;
+  return `${configuredBase}/api/benchmarks/runs/${encodeURIComponent(runId)}/export.csv`;
 }
 
 export function getLeaderboardCsvUrl(): string {
-  return `${API_BASE}/benchmarks/leaderboard/export.csv`;
+  return `${configuredBase}/api/benchmarks/leaderboard/export.csv`;
 }
 
 export function getAuthMe(): Promise<AuthStatus> {

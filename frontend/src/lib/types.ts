@@ -56,6 +56,7 @@ export interface ProviderStatus {
 export interface LifecycleStatus {
   loaded_ollama: string[];
   loaded_lmstudio: string[];
+  unreachable_providers?: string[];
   clean: boolean;
 }
 
@@ -286,8 +287,8 @@ export interface ActiveRunResponse {
 export type FitTier = "full_gpu" | "hybrid_gpu_ram" | "cpu_tight" | "wont_fit";
 
 export interface HardwareBudget {
-  vram_total_mb: number;
-  vram_free_mb: number;
+  vram_total_mb: number | null;
+  vram_free_mb: number | null;
   ram_total_mb: number;
   ram_available_mb: number;
   recommended_max_model_gb: number;
@@ -321,11 +322,11 @@ export interface InstalledFitResponse {
 export interface FinderSearchResult {
   repo_id: string;
   model_name: string;
-  author: string;
+  author: string | null;
   downloads: number;
   likes: number;
-  recommended_quant: string;
-  estimated_size_gb: number;
+  recommended_quant: string | null;
+  estimated_size_gb: number | null;
   fit_tier: FitTier;
   fit_label: string;
   fit_score: number;
@@ -352,8 +353,8 @@ export interface FinderInstallJob {
   job_id: string;
   provider: string;
   target: string;
-  status: string;
+  status: "downloading" | "completed" | "failed" | string;
   command: string;
-  output_tail: string;
+  output_tail: string[];
   error: string | null;
 }

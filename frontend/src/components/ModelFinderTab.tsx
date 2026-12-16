@@ -152,7 +152,7 @@ export default function ModelFinderTab({
                   provider: "lmstudio",
                   target: id,
                   command: "",
-                  output_tail: "",
+                  output_tail: [],
                 }),
                 status: "failed",
                 error: errorMessage(error),
@@ -493,7 +493,7 @@ export default function ModelFinderTab({
           <ul className="grid grid-cols-1 gap-px bg-line xl:grid-cols-2">
             {results.map((result) => {
               const job = jobsByTarget[result.repo_id];
-              const installRunning = job?.status === "running";
+              const installRunning = job?.status === "downloading";
               return (
                 <li key={result.repo_id} className="bg-surface px-4 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -507,8 +507,8 @@ export default function ModelFinderTab({
                         </h3>
                         <FitBadge tier={result.fit_tier} label={result.fit_label} />
                       </div>
-                      <p className="mt-1 truncate font-mono text-[11px] text-muted">
-                        {result.author}/{result.repo_id}
+                      <p className="mt-1 truncate font-mono text-[11px] text-muted" title={result.repo_id}>
+                        {result.repo_id}
                       </p>
                     </div>
                     <span className="font-mono text-xs font-semibold text-accent">
@@ -521,10 +521,12 @@ export default function ModelFinderTab({
                     </Pill>
                     <Pill tone="neutral">{formatCount(result.likes)} likes</Pill>
                     <Pill tone="good">
-                      Quant <span className="font-mono">{result.recommended_quant}</span>
+                      Quant <span className="font-mono">{result.recommended_quant ?? "–"}</span>
                     </Pill>
                     <Pill tone="neutral">
-                      {num(result.estimated_size_gb, 1)} GB estimated
+                      {result.estimated_size_gb !== null
+                        ? `${num(result.estimated_size_gb, 1)} GB estimated`
+                        : "Size unknown"}
                     </Pill>
                     <Pill tone={result.tool_calling_likely ? "good" : "neutral"}>
                       {result.tool_calling_likely
@@ -579,9 +581,9 @@ export default function ModelFinderTab({
                       </span>
                     ) : null}
                   </div>
-                  {job?.output_tail ? (
+                  {job?.output_tail?.length ? (
                     <pre className="mt-2 max-h-24 overflow-auto rounded border border-line bg-canvas px-2 py-1 font-mono text-[10px] leading-relaxed text-ink/80">
-                      {job.output_tail}
+                      {job.output_tail.join("\n")}
                     </pre>
                   ) : null}
                 </li>
