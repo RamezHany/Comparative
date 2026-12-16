@@ -103,3 +103,17 @@ def test_forged_token_with_old_public_constant_is_rejected(
 
     assert auth_service.verify_token(forged) == "admin"
     assert auth_service.verify_token(token_signed_with_old_secret) is None
+
+
+def test_relative_db_path_resolves_from_backend_root_and_ttl_must_be_positive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import BACKEND_ROOT
+
+    monkeypatch.setenv("BENCH_DB_PATH", "data/custom-bench.db")
+    configured = Settings(_env_file=None)
+    assert configured.db_path == BACKEND_ROOT / "data" / "custom-bench.db"
+
+    monkeypatch.setenv("BENCH_AUTH_TOKEN_TTL_SEC", "0")
+    with pytest.raises(ValidationError, match="positive integer"):
+        Settings(_env_file=None)

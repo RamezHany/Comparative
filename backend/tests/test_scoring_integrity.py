@@ -189,3 +189,12 @@ def test_advisor_group_denominator_includes_missing_categories() -> None:
     ]
     report = advisor.build_report(rows)
     assert report["winners"]["best_seo_analytics_mcp"]["model_id"] == "ollama:complete"
+
+
+def test_seo_article_does_not_credit_root_link_from_external_https_url() -> None:
+    task = get_task("seo_article_writing")
+    assert task is not None
+    environment = SiteAnalyticsMcpEnv()
+    prose = "See https://schema.org/FAQPage and /pricing for details."
+    result = evaluator._evaluate_seo_article(task, prose, [], environment)
+    assert result[2]["approved_links_used"] == ["/pricing"]

@@ -866,6 +866,7 @@ async def test_runner_conflict_and_cooperative_cancel_unload(
 
     row = await _wait_for_run(runner, created["id"])
     assert row["status"] == "cancelled"
+    assert json.loads(row["summary_json"])["models_completed"] == 0
     assert calls[0] == ("load", "ollama", "model-a")
     assert ("unload_all",) in calls
     assert calls[-1] == ("unload_all",)

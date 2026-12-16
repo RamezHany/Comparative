@@ -25,11 +25,22 @@ def test_run_export_neutralizes_formula_cells() -> None:
             "error": "=1+1",
         }
     ]
-    text = export_run_csv({"id": "@run", "status": "completed"}, results)
+    text = export_run_csv(
+        {"id": "@run", "status": "completed"},
+        results,
+        profiles=[
+            {
+                "model_id": '=HYPERLINK("http://evil")',
+                "display_name": "Evil Model",
+                "when_to_use": "Use only in tests.",
+            }
+        ],
+    )
     assert "'=HYPERLINK(" in text
     assert "'@SUM(A1:A9)" in text
     assert "'+cmd|'/c calc'!A1" in text
     assert "'=1+1" in text
+    assert "Use only in tests." in text
 
 
 def test_leaderboard_export_neutralizes_formula_cells() -> None:

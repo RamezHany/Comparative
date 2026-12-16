@@ -119,8 +119,9 @@ def export_run_csv(
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(RUN_HEADER)
     for row in task_results:
-        model_id = _text(row.get("model_id"))
-        profile = profiles_by_model.get(model_id, {})
+        raw_model_id = str(row.get("model_id") or "")
+        model_id = _text(raw_model_id)
+        profile = profiles_by_model.get(raw_model_id, {})
         writer.writerow(
             [
                 _text(run.get("id")),
@@ -129,7 +130,7 @@ def export_run_csv(
                 _text(run.get("status")),
                 _text(run.get("mode")),
                 model_id,
-                _text(profile.get("display_name") or model_id.split(":", 1)[-1]),
+                _text(profile.get("display_name") or raw_model_id.split(":", 1)[-1]),
                 _text(row.get("provider")),
                 _text(row.get("model_key")),
                 _text(row.get("suite_id")),
