@@ -97,7 +97,8 @@ export default function HardwareStrip({
     ...(lifecycle?.loaded_ollama ?? []).map((key) => ({ provider: "Ollama", key })),
     ...(lifecycle?.loaded_lmstudio ?? []).map((key) => ({ provider: "LM Studio", key })),
   ];
-  const isClean = lifecycle?.clean ?? loaded.length === 0;
+  const unreachableProviders = lifecycle?.unreachable_providers ?? [];
+  const isClean = lifecycle?.clean ?? (loaded.length === 0 && unreachableProviders.length === 0);
 
   return (
     <Card className="overflow-hidden">
@@ -249,13 +250,19 @@ export default function HardwareStrip({
               Memory Lock / Residency
             </h3>
             <Pill tone={isClean ? "good" : "warn"}>
-              {isClean ? "Clean (0 loaded)" : `${loaded.length} loaded`}
+              {isClean
+                ? "Clean (0 loaded)"
+                : unreachableProviders.length > 0 && loaded.length === 0
+                  ? `Unreachable (${unreachableProviders.join(", ")})`
+                  : `${loaded.length} loaded`}
             </Pill>
           </div>
           <div className="mt-2 flex min-h-9 flex-wrap items-center gap-1.5">
             {loaded.length === 0 ? (
               <span className="text-xs text-muted">
-                No model is occupying inference memory.
+                {unreachableProviders.length > 0
+                  ? "Provider unreachable; memory residency cannot be verified."
+                  : "No model is occupying inference memory."}
               </span>
             ) : (
               loaded.map((entry) => (
