@@ -241,7 +241,13 @@ export default function LiveMonitorTab({
       const perModel = selectedTasks.length
         ? selectedTasks.length
         : relevant.reduce((total, suite) => total + suite.task_count, 0);
-      setTotalTasks((runDetail?.selected_models.length ?? 0) * perModel);
+      const computedTotal = (runDetail?.selected_models.length ?? 0) * perModel;
+      const resolvedTotal =
+        runDetail?.status === "completed" &&
+        typeof runDetail.summary?.tasks_total === "number"
+          ? runDetail.summary.tasks_total
+          : computedTotal;
+      setTotalTasks(resolvedTotal);
 
       // Tasks that finished before the tab reopened are part of the run detail,
       // not the live stream. Seed them and remember them so replayed or
@@ -313,9 +319,6 @@ export default function LiveMonitorTab({
                 },
               ]);
             }
-            if (event.data.status === "failed") {
-              setPhaseIndex(3);
-            }
             break;
           }
           case "model_unloading":
@@ -329,6 +332,12 @@ export default function LiveMonitorTab({
           case "run_completed":
           case "run_failed":
           case "run_cancelled":
+            if (
+              event.event === "run_completed" &&
+              typeof event.data.summary?.tasks_total === "number"
+            ) {
+              setTotalTasks(event.data.summary.tasks_total);
+            }
             setPhaseIndex(4);
             setTerminal(true);
             setConnection("idle");

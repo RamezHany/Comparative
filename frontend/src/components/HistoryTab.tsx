@@ -103,7 +103,14 @@ export default function HistoryTab({
             <Button
               size="sm"
               onClick={() => {
-                void listRuns().then(setRuns).catch(() => undefined);
+                void listRuns()
+                  .then((result) => {
+                    setRuns(result);
+                    setError(null);
+                  })
+                  .catch((err: unknown) => {
+                    setError(err instanceof Error ? err.message : "Unable to list runs.");
+                  });
                 onRunChanged();
               }}
             >
@@ -269,12 +276,12 @@ export default function HistoryTab({
               </table>
             </div>
             </>
-          ) : (
+          ) : !error ? (
             <EmptyState
               title="No task results in this run"
               message="The run may still be in progress, or it ended before any task completed."
             />
-          )}
+          ) : null}
         </Card>
       ) : null}
 
