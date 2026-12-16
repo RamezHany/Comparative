@@ -357,6 +357,7 @@ export default function Dashboard() {
         {activeTab === "models" ? (
           <ModelsTab
             onRunStarted={handleRunStarted}
+            onModelsChanged={refreshAll}
             refreshToken={refreshToken}
           />
         ) : null}

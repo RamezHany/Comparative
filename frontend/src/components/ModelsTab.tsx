@@ -31,6 +31,7 @@ import {
 
 interface ModelsTabProps {
   onRunStarted: (runId: string) => void;
+  onModelsChanged?: () => void;
   refreshToken: number;
 }
 
@@ -67,6 +68,7 @@ function isSuiteFullySelected(
 
 export default function ModelsTab({
   onRunStarted,
+  onModelsChanged,
   refreshToken,
 }: ModelsTabProps) {
   const [data, setData] = useState<ModelsResponse | null>(null);
@@ -79,18 +81,22 @@ export default function ModelsTab({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [modelAction, setModelAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadModels = useCallback(
     async (refresh: boolean) => {
+      if (refresh) setRefreshingModels(true);
       try {
         const response = await getModels(refresh, includeEmbeddings);
         setData(response);
         setError(null);
       } catch (err) {
         setError(errorMessage(err));
+      } finally {
+        if (refresh) setRefreshingModels(false);
       }
     },
     [includeEmbeddings],
@@ -185,6 +191,7 @@ export default function ModelsTab({
         );
       }
       await loadModels(false);
+      onModelsChanged?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -259,7 +266,7 @@ export default function ModelsTab({
               <Button
                 size="sm"
                 onClick={() => void loadModels(true)}
-                busy={busy}
+                busy={refreshingModels}
               >
                 Refresh Models
               </Button>
@@ -410,7 +417,8 @@ export default function ModelsTab({
           <ul className="grid grid-cols-1 gap-px bg-line lg:grid-cols-2 2xl:grid-cols-3">
             {visibleModels.map((model) => {
               const isSelected = selected.has(model.id);
-              const actionKey = modelAction?.split(":")[0];
+              const loadingThis = modelAction === `${model.id}:load`;
+              const unloadingThis = modelAction === `${model.id}:unload`;
               return (
                 <li key={model.id} className="bg-surface px-4 py-3">
                   <div className="flex items-start gap-3">
@@ -476,7 +484,7 @@ export default function ModelsTab({
                           size="sm"
                           variant={model.is_loaded ? "secondary" : "primary"}
                           disabled={model.is_loaded || modelAction !== null}
-                          busy={actionKey === model.id && modelAction?.endsWith(":load")}
+                          busy={loadingThis}
                           onClick={() => void handleModelAction(model, "load")}
                         >
                           Load
@@ -485,7 +493,7 @@ export default function ModelsTab({
                           size="sm"
                           variant="danger"
                           disabled={!model.is_loaded || modelAction !== null}
-                          busy={actionKey === model.id && modelAction?.endsWith(":unload")}
+                          busy={unloadingThis}
                           onClick={() => void handleModelAction(model, "unload")}
                         >
                           Unload
