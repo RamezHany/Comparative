@@ -60,6 +60,7 @@ Scoring checks:
 - Numeric grounding: up to 12 points.
 - This task's rubric has an explicit maximum of **90 points**; a perfect answer receives 90.
 
+### Task `seo_article_writing`
 
 Category `content_seo`. Required tools: `seo_get_keyword_rankings` and `seo_get_internal_links`. Up to 2 turns.
 

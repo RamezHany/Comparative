@@ -47,11 +47,11 @@ stop_servers() {
     printf 'Stopping both servers...\n'
     for pid in "$backend_pid" "$frontend_pid"; do
         [ -n "$pid" ] || continue
-        kill -TERM "$pid" 2>/dev/null || true
-        # npm spawns a Next.js child; stop it as well when pkill is available.
+        # npm spawns a Next.js child; stop children before the parent exits and reparents them.
         if command -v pkill >/dev/null 2>&1; then
             pkill -TERM -P "$pid" 2>/dev/null || true
         fi
+        kill -TERM "$pid" 2>/dev/null || true
     done
     wait 2>/dev/null || true
 }
