@@ -516,13 +516,20 @@ async def test_discover_all_models_filters_embeddings(monkeypatch: Any) -> None:
             ProviderStatus(reachable=True, model_count=2, source="cli"),
         )
 
+    async def fake_unsloth() -> tuple[list[DiscoveredModel], ProviderStatus]:
+        return (
+            [],
+            ProviderStatus(reachable=False, model_count=0, source="http://localhost:8888", error="offline"),
+        )
+
     monkeypatch.setattr(discovery, "discover_ollama_models", fake_ollama)
     monkeypatch.setattr(discovery, "discover_lmstudio_models", fake_lmstudio)
+    monkeypatch.setattr(discovery, "discover_unsloth_models", fake_unsloth)
 
     models, providers = await discovery.discover_all_models()
     assert len(models) == 2
     assert all(model.model_type == "llm" for model in models)
-    assert set(providers) == {"ollama", "lmstudio"}
+    assert set(providers) == {"ollama", "lmstudio", "unsloth"}
 
     with_embeddings, _providers = await discovery.discover_all_models(
         include_embeddings=True

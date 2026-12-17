@@ -165,7 +165,14 @@ export default function HistoryTab({
                     >
                       <td className="px-4 py-2 font-mono tabular-nums text-ink">{timestamp(run.created_at)}</td>
                       <td className="px-3 py-2 font-mono text-ink/80" title={run.id}>{shortId(run.id)}</td>
-                      <td className="px-3 py-2"><Pill tone="neutral">{run.mode}</Pill></td>
+                      <td className="px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Pill tone="neutral">{run.mode}</Pill>
+                          {run.execution_provider === "unsloth" ? (
+                            <Pill tone="warn">unsloth</Pill>
+                          ) : null}
+                        </div>
+                      </td>
                       <td className="px-3 py-2">
                         <Pill tone={run.status === "completed" ? "good" : run.status === "failed" ? "bad" : "warn"}>
                           {run.status}

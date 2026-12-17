@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from app.config import settings
+from app.config import Settings, settings
 from app.schemas import DiscoveredModel, ProviderStatus, ProviderType
 
 _LIST_KEYS = ("models", "data", "instances", "running")
@@ -163,6 +163,49 @@ def lmstudio_loaded_keys(payload: Any, *, loaded_only: bool = False) -> set[str]
             if not is_loaded:
                 continue
         keys.add(key)
+    return keys
+
+
+def unsloth_headers(config: Settings | None = None) -> dict[str, str]:
+    """Return Bearer auth headers when an Unsloth Studio API key is configured."""
+    active = config or settings
+    api_key = active.unsloth_api_key.strip()
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+def _unsloth_model_key(entry: Mapping[str, Any]) -> str:
+    for name in ("id", "model_path", "modelPath", "modelKey", "model_key", "name"):
+        key = _text(entry.get(name))
+        if key:
+            return key
+    return ""
+
+
+def _is_unsloth_entry_loaded(entry: Mapping[str, Any]) -> bool:
+    loaded = _as_bool(entry.get("loaded"))
+    if loaded is True:
+        return True
+    status = entry.get("status")
+    if isinstance(status, Mapping) and _text(status.get("value")) == "loaded":
+        return True
+    return _text(entry.get("state")) == "loaded"
+
+
+def unsloth_reports_loaded_state(payload: Any) -> bool:
+    """Whether an Unsloth /v1/models payload carries explicit loaded-state fields."""
+    return any(
+        "loaded" in entry or "status" in entry or "state" in entry
+        for entry in _model_list(payload)
+    )
+
+
+def unsloth_loaded_keys(payload: Any) -> set[str]:
+    """Extract loaded model keys from an Unsloth Studio /v1/models payload."""
+    keys: set[str] = set()
+    for entry in _model_list(payload):
+        key = _unsloth_model_key(entry)
+        if key and _is_unsloth_entry_loaded(entry):
+            keys.add(key)
     return keys
 
 
@@ -466,13 +509,105 @@ async def discover_lmstudio_models() -> tuple[list[DiscoveredModel], ProviderSta
     )
 
 
+def parse_unsloth_models(payload: Any) -> list[DiscoveredModel]:
+    """Convert live Unsloth Studio /v1/models or /api/models/ payloads to models."""
+    models: list[DiscoveredModel] = []
+    for entry in _model_list(payload):
+        key = _unsloth_model_key(entry)
+        if not key:
+            continue
+        model_type_value = _text(entry.get("type")) or ""
+        is_embedding = model_type_value.lower() == "embedding" or "embed" in key.lower()
+        capabilities = [
+            _text(capability)
+            for capability in (entry.get("capabilities") or [])
+            if _text(capability)
+        ]
+        tools = _as_bool(entry.get("trainedForToolUse"))
+        if tools is None:
+            tools = _as_bool(entry.get("trained_for_tool_use"))
+        vision = bool(_as_bool(entry.get("vision")))
+        if tools and "tools" not in capabilities:
+            capabilities.append("tools")
+        if vision and "vision" not in capabilities:
+            capabilities.append("vision")
+        if is_embedding and "embedding" not in capabilities:
+            capabilities.append("embedding")
+        quantization = _text(entry.get("quant")) or _lmstudio_quantization(entry)
+        models.append(
+            DiscoveredModel(
+                id=f"unsloth:{key}",
+                provider="unsloth",
+                model_key=key,
+                display_name=(
+                    _text(entry.get("display_name"))
+                    or _text(entry.get("displayName"))
+                    or _text(entry.get("name"))
+                    or key
+                ),
+                model_type="embedding" if is_embedding else "llm",
+                params=_text(entry.get("params")) or _text(entry.get("paramsString")),
+                quantization=quantization,
+                architecture=_text(entry.get("architecture")),
+                size_bytes=_as_int(entry.get("size_bytes"))
+                or _as_int(entry.get("sizeBytes"))
+                or _as_int(entry.get("size")),
+                max_context_length=_as_int(entry.get("max_context_length"))
+                or _as_int(entry.get("maxContextLength"))
+                or _as_int(entry.get("context_length")),
+                trained_for_tool_use=tools,
+                vision=vision,
+                is_loaded=_is_unsloth_entry_loaded(entry),
+                capabilities=capabilities,
+            )
+        )
+    return models
+
+
+async def discover_unsloth_models() -> tuple[list[DiscoveredModel], ProviderStatus]:
+    """Discover models from a running Unsloth Studio server, returning [] offline."""
+    try:
+        async with httpx.AsyncClient(
+            base_url=settings.unsloth_base_url,
+            headers=unsloth_headers(),
+            timeout=3.0,
+        ) as client:
+            last_error: Exception | None = None
+            for endpoint in ("/v1/models", "/api/models/"):
+                try:
+                    response = await client.get(endpoint)
+                    response.raise_for_status()
+                    payload = response.json()
+                    models = parse_unsloth_models(payload)
+                    return models, ProviderStatus(
+                        reachable=True, model_count=len(models), source="api"
+                    )
+                except (httpx.HTTPError, ValueError) as exc:
+                    last_error = exc
+                    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (
+                        401,
+                        403,
+                    ):
+                        raise
+            if last_error is not None:
+                raise last_error
+    except (httpx.HTTPError, ValueError, OSError) as exc:
+        return [], ProviderStatus(reachable=False, error=str(exc), source="api")
+    return [], ProviderStatus(reachable=False, error="Unsloth Studio unreachable", source="api")
+
+
 async def discover_all_models(
     include_embeddings: bool = False,
 ) -> tuple[list[DiscoveredModel], dict[ProviderType, ProviderStatus]]:
-    """Discover both providers and optionally drop embedding models."""
+    """Discover all local providers and optionally drop embedding models."""
     ollama_models, ollama_status = await discover_ollama_models()
     lmstudio_models, lmstudio_status = await discover_lmstudio_models()
-    models = [*ollama_models, *lmstudio_models]
+    unsloth_models, unsloth_status = await discover_unsloth_models()
+    models = [*ollama_models, *lmstudio_models, *unsloth_models]
     if not include_embeddings:
         models = [model for model in models if model.model_type == "llm"]
-    return models, {"ollama": ollama_status, "lmstudio": lmstudio_status}
+    return models, {
+        "ollama": ollama_status,
+        "lmstudio": lmstudio_status,
+        "unsloth": unsloth_status,
+    }

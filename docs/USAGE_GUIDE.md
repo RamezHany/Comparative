@@ -11,6 +11,7 @@ Everything runs locally. The tool reads live model and hardware data and never u
 - Node.js 20.19+ (22 LTS recommended) with `npm`.
 - Ollama listening on `http://localhost:11434` with at least one model pulled.
 - LM Studio listening on `http://localhost:1234` with the `lms` CLI available.
+- Optional: **Unsloth Studio** listening on `http://localhost:8888` (can be used both as a model provider and as the unified execution runtime for Ollama/LM Studio models).
 - Optional: an NVIDIA GPU with `nvidia-smi` on `PATH` for GPU telemetry. Without it, GPU fields simply show as unavailable.
 
 The dashboard is served at `http://127.0.0.1:3000` and the API at `http://127.0.0.1:8000`. Both bind to loopback only.
@@ -75,6 +76,12 @@ The dashboard is served at `http://127.0.0.1:3000` and the API at `http://127.0.
    ```
 
    You can also search, install, and benchmark GGUF models from the dashboard's **Model Finder** tab; see section 5.
+
+### Unsloth Studio (optional provider & execution runtime)
+
+1. Start Unsloth Studio locally so its OpenAI-compatible server listens on `http://localhost:8888` (override with `BENCH_UNSLOTH_BASE_URL` in `backend/.env` if needed).
+2. If your Unsloth Studio instance requires an API key, set `BENCH_UNSLOTH_API_KEY` in `backend/.env`.
+3. In the **Benchmark & Models** tab, use the **Runtime** selector in the Benchmark Suite footer to choose **Native Provider** (run each model on its own provider) or **Unsloth Studio** (route all selected models, including Ollama and LM Studio models, through Unsloth Studio).
 
 ## 3. Configure the optional local login
 

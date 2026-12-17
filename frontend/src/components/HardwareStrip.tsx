@@ -96,6 +96,7 @@ export default function HardwareStrip({
   const loaded: { provider: string; key: string }[] = [
     ...(lifecycle?.loaded_ollama ?? []).map((key) => ({ provider: "Ollama", key })),
     ...(lifecycle?.loaded_lmstudio ?? []).map((key) => ({ provider: "LM Studio", key })),
+    ...(lifecycle?.loaded_unsloth ?? []).map((key) => ({ provider: "Unsloth", key })),
   ];
   const unreachableProviders = lifecycle?.unreachable_providers ?? [];
   const isClean = lifecycle?.clean ?? (loaded.length === 0 && unreachableProviders.length === 0);

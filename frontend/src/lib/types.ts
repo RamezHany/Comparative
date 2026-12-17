@@ -5,7 +5,8 @@
  * produced by backend/app/benchmarks/runner.py and advisor.py exactly.
  */
 
-export type ProviderType = "ollama" | "lmstudio";
+export type ProviderType = "ollama" | "lmstudio" | "unsloth";
+export type ExecutionProvider = "native" | "unsloth";
 
 export type ModelType = "llm" | "embedding";
 
@@ -56,6 +57,7 @@ export interface ProviderStatus {
 export interface LifecycleStatus {
   loaded_ollama: string[];
   loaded_lmstudio: string[];
+  loaded_unsloth?: string[];
   unreachable_providers?: string[];
   clean: boolean;
 }
@@ -109,6 +111,7 @@ export interface RunCreateRequest {
   model_ids: string[];
   suite_ids: string[];
   task_ids?: string[];
+  execution_provider?: ExecutionProvider;
 }
 
 export interface RunSummary {
@@ -128,6 +131,7 @@ export interface BenchmarkRunSummary {
   finished_at: string | null;
   status: string;
   mode: string;
+  execution_provider?: ExecutionProvider;
   selected_models: string[];
   selected_suites: string[];
   selected_tasks?: string[];

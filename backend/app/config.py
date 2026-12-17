@@ -28,6 +28,11 @@ def detect_ollama_cli() -> str:
     return shutil.which("ollama") or "ollama"
 
 
+def detect_unsloth_cli() -> str:
+    """Locate the Unsloth CLI, falling back to the command name on PATH."""
+    return shutil.which("unsloth") or "unsloth"
+
+
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 MIN_AUTH_SECRET_LENGTH = 32
@@ -96,8 +101,11 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     lmstudio_base_url: str = "http://localhost:1234"
+    unsloth_base_url: str = "http://localhost:8888"
+    unsloth_api_key: str = ""
     lms_cli_path: str = detect_lms_cli()
     ollama_cli_path: str = detect_ollama_cli()
+    unsloth_cli_path: str = detect_unsloth_cli()
     db_path: Path = BACKEND_ROOT / "data" / "benchmarks.db"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
@@ -134,7 +142,7 @@ class Settings(BaseSettings):
                 "BENCH_CORS_ORIGINS cannot contain '*' when credentials are enabled. "
                 "List the exact origins that may call the dashboard API."
             )
-        for field in ("lms_cli_path", "ollama_cli_path"):
+        for field in ("lms_cli_path", "ollama_cli_path", "unsloth_cli_path"):
             if field in self.model_fields_set:
                 value = getattr(self, field)
                 if shutil.which(value) is None and not (

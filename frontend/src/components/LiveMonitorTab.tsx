@@ -445,7 +445,7 @@ export default function LiveMonitorTab({
                 {activeRun.status}
               </Pill>
               <span className="font-mono text-[11px] text-muted">
-                mode: {activeRun.mode} · models: {activeRun.selected_models.length}
+                mode: {activeRun.mode} · runtime: {activeRun.execution_provider ?? "native"} · models: {activeRun.selected_models.length}
               </span>
             </>
           ) : null}

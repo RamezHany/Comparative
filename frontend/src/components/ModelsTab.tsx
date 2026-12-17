@@ -13,6 +13,7 @@ import { bytesToGb, integer, num } from "../lib/format";
 import type {
   BenchmarkSuiteInfo,
   DiscoveredModel,
+  ExecutionProvider,
   ModelsResponse,
   ProviderStatus,
   ProviderType,
@@ -36,6 +37,14 @@ interface ModelsTabProps {
 }
 
 type ProviderFilter = "all" | ProviderType;
+
+const PROVIDER_LIST: ProviderType[] = ["ollama", "lmstudio", "unsloth"];
+
+const PROVIDER_LABELS: Record<ProviderType, string> = {
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  unsloth: "Unsloth Studio",
+};
 
 const SYSTEM1_CAPABILITY = "decision";
 const SYSTEM1_BADGE_TITLE =
@@ -80,6 +89,7 @@ export default function ModelsTab({
   const [includeEmbeddings, setIncludeEmbeddings] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
+  const [executionProvider, setExecutionProvider] = useState<ExecutionProvider>("native");
   const [busy, setBusy] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [modelAction, setModelAction] = useState<string | null>(null);
@@ -220,6 +230,7 @@ export default function ModelsTab({
         model_ids: mode === "custom" ? [...selected] : [],
         suite_ids: mode === "custom" ? fullSuites : [],
         task_ids: mode === "custom" ? [...selectedTasks] : [],
+        execution_provider: executionProvider,
       });
       setNotice(
         `Run ${created.id.slice(0, 8)} started for ${created.selected_models.length} model(s).`,
@@ -235,6 +246,7 @@ export default function ModelsTab({
   const providers: Record<ProviderType, ProviderStatus | undefined> = {
     ollama: data?.providers.ollama,
     lmstudio: data?.providers.lmstudio,
+    unsloth: data?.providers.unsloth,
   };
 
   const taskCount = suites.reduce((total, suite) => total + suite.task_count, 0);
@@ -251,7 +263,7 @@ export default function ModelsTab({
       <Card>
         <CardHeader
           title="Providers & Discovery"
-          subtitle="Models are discovered live from Ollama and LM Studio. Nothing is hardcoded."
+          subtitle="Models are discovered live from Ollama, LM Studio, and Unsloth Studio. Nothing is hardcoded."
           action={
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted">
@@ -274,7 +286,7 @@ export default function ModelsTab({
           }
         />
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          {(["ollama", "lmstudio"] as ProviderType[]).map((provider) => {
+          {PROVIDER_LIST.map((provider) => {
             const status = providers[provider];
             return (
               <Pill
@@ -287,7 +299,7 @@ export default function ModelsTab({
                 }
               >
                 <StatusDot tone={status?.reachable ? "good" : "bad"} />
-                {provider === "ollama" ? "Ollama" : "LM Studio"}:
+                {PROVIDER_LABELS[provider]}:
                 <span className="font-mono">
                   {status?.reachable ? `${status.model_count} models` : "unreachable"}
                 </span>
@@ -301,16 +313,16 @@ export default function ModelsTab({
             Discovered LLM models: {llmModels.length}
           </span>
         </div>
-        {(["ollama", "lmstudio"] as ProviderType[]).some(
+        {PROVIDER_LIST.some(
           (provider) => !providers[provider]?.reachable && providers[provider]?.error,
         ) ? (
           <ul className="space-y-1 px-4 pb-3 text-[11px] leading-relaxed text-negative">
-            {(["ollama", "lmstudio"] as ProviderType[]).map((provider) => {
+            {PROVIDER_LIST.map((provider) => {
               const status = providers[provider];
               if (status?.reachable || !status?.error) return null;
               return (
                 <li key={provider}>
-                  {provider === "ollama" ? "Ollama" : "LM Studio"}: {status.error}
+                  {PROVIDER_LABELS[provider]}: {status.error}
                 </li>
               );
             })}
@@ -343,7 +355,7 @@ export default function ModelsTab({
                 className={`w-44 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted ${focusRing}`}
               />
               <div className="flex overflow-hidden rounded-md border border-line">
-                {(["all", "ollama", "lmstudio"] as ProviderFilter[]).map((filter) => (
+                {(["all", ...PROVIDER_LIST] as ProviderFilter[]).map((filter) => (
                   <button
                     key={filter}
                     type="button"
@@ -355,7 +367,7 @@ export default function ModelsTab({
                         : "bg-elevated text-muted hover:text-ink"
                     }`}
                   >
-                    {filter === "all" ? "All" : filter === "ollama" ? "Ollama" : "LM Studio"}
+                    {filter === "all" ? "All" : PROVIDER_LABELS[filter]}
                   </button>
                 ))}
               </div>
@@ -434,8 +446,8 @@ export default function ModelsTab({
                         <h3 className="truncate text-sm font-semibold text-ink" title={model.display_name}>
                           {model.display_name}
                         </h3>
-                        <Pill tone={model.provider === "ollama" ? "good" : "neutral"}>
-                          {model.provider === "ollama" ? "Ollama" : "LM Studio"}
+                        <Pill tone={model.provider === "ollama" ? "good" : model.provider === "unsloth" ? "warn" : "neutral"}>
+                          {PROVIDER_LABELS[model.provider]}
                         </Pill>
                         {isSystem1Model(model) ? (
                           <Pill tone="good" title={SYSTEM1_BADGE_TITLE}>
@@ -601,6 +613,36 @@ export default function ModelsTab({
           </ul>
         )}
         <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium text-muted">Runtime:</span>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              {(
+                [
+                  { id: "native", label: "Native Provider" },
+                  { id: "unsloth", label: "Unsloth Studio" },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setExecutionProvider(option.id)}
+                  aria-pressed={executionProvider === option.id}
+                  title={
+                    option.id === "unsloth"
+                      ? "Execute all selected models (including Ollama and LM Studio models) through Unsloth Studio"
+                      : "Execute each model through its own discovered provider"
+                  }
+                  className={`px-2.5 py-1.5 text-[11px] font-medium transition-colors ${focusRing} ${
+                    executionProvider === option.id
+                      ? "bg-accent text-canvas"
+                      : "bg-elevated text-muted hover:text-ink"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <Button
             variant="primary"
             onClick={() => void run("full")}

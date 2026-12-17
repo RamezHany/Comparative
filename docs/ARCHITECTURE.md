@@ -12,13 +12,13 @@ The tool is a local-only full-stack application. Nothing is sent to an external 
 | --- | --- | --- |
 | Backend | Python 3.12+, FastAPI, SQLite via `aiosqlite` | `http://127.0.0.1:8000` |
 | Frontend | Next.js 16+ (App Router), TypeScript, Tailwind CSS | `http://127.0.0.1:3000` |
-| Model providers | Ollama HTTP API plus `ollama` CLI, LM Studio HTTP API plus `lms` CLI | `http://localhost:11434`, `http://localhost:1234` |
+| Model providers | Ollama HTTP API plus `ollama` CLI, LM Studio HTTP API plus `lms` CLI, Unsloth Studio HTTP API | `http://localhost:11434`, `http://localhost:1234`, `http://localhost:8888` |
 | Telemetry | `psutil` and `nvidia-smi` | host machine |
 
 Both servers bind to loopback. Browser access is limited to the configured CORS origins, `http://localhost:3000` and `http://127.0.0.1:3000` by default.
 
 ```text
-Next.js dashboard  --HTTP/SSE-->  FastAPI  --HTTP/CLI-->  Ollama / LM Studio
+Next.js dashboard  --HTTP/SSE-->  FastAPI  --HTTP/CLI-->  Ollama / LM Studio / Unsloth Studio
        |                             |
        |                             +--> SQLite (runs, results, telemetry)
        +--> live CPU/RAM/GPU <------+   (psutil, nvidia-smi)
@@ -48,8 +48,8 @@ unload_all -> verify clean -> load one model -> sample + run tasks -> unload_all
 
 In detail:
 
-1. **`unload_all`**: before a model is loaded, the lifecycle manager unloads every model from both Ollama and LM Studio.
-2. **Verify clean**: `get_loaded_models()` reports the residency state. The lifecycle is clean when no model remains loaded in either provider.
+1. **`unload_all`**: before a model is loaded, the lifecycle manager unloads every model from Ollama, LM Studio, and active Unsloth Studio sessions.
+2. **Verify clean**: `get_loaded_models()` reports the residency state. The lifecycle is clean when no model remains loaded in any active provider.
 3. **Load**: `load_model(provider, model_key)` loads exactly one selected model and records the load time.
 4. **Sample and run**: a `HardwareSampler` starts, all selected tasks run serially against that model, then the sampler stops.
 5. **`unload_all` again**: the runner releases everything in a `finally` block, including after task errors or cancellation.
