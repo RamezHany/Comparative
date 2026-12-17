@@ -112,6 +112,7 @@ export interface RunCreateRequest {
   suite_ids: string[];
   task_ids?: string[];
   execution_provider?: ExecutionProvider;
+  session_name?: string;
 }
 
 export interface RunSummary {
@@ -132,6 +133,7 @@ export interface BenchmarkRunSummary {
   status: string;
   mode: string;
   execution_provider?: ExecutionProvider;
+  session_name?: string;
   selected_models: string[];
   selected_suites: string[];
   selected_tasks?: string[];

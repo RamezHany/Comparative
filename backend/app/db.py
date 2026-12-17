@@ -26,6 +26,7 @@ RUN_COLUMNS = (
     "status",
     "mode",
     "execution_provider",
+    "session_name",
     "selected_models_json",
     "selected_suites_json",
     "selected_tasks_json",
@@ -88,6 +89,7 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     status TEXT NOT NULL,
     mode TEXT NOT NULL,
     execution_provider TEXT NOT NULL DEFAULT 'native',
+    session_name TEXT NOT NULL DEFAULT '',
     selected_models_json TEXT NOT NULL,
     selected_suites_json TEXT NOT NULL,
     selected_tasks_json TEXT NOT NULL DEFAULT '[]',
@@ -202,6 +204,11 @@ class Database:
                     "ALTER TABLE benchmark_runs "
                     "ADD COLUMN execution_provider TEXT NOT NULL DEFAULT 'native'"
                 )
+            if "session_name" not in existing:
+                await connection.execute(
+                    "ALTER TABLE benchmark_runs "
+                    "ADD COLUMN session_name TEXT NOT NULL DEFAULT ''"
+                )
             for statement in _CREATE_INDEXES:
                 await connection.execute(statement)
             await connection.commit()
@@ -214,6 +221,7 @@ class Database:
         status: str,
         mode: str,
         execution_provider: str = "native",
+        session_name: str = "",
         selected_models_json: str,
         selected_suites_json: str,
         selected_tasks_json: str = "[]",
@@ -230,6 +238,7 @@ class Database:
             status,
             mode,
             execution_provider,
+            session_name,
             selected_models_json,
             selected_suites_json,
             selected_tasks_json,

@@ -91,6 +91,7 @@ export default function ModelsTab({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [executionProvider, setExecutionProvider] = useState<ExecutionProvider>("native");
+  const [sessionName, setSessionName] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [modelAction, setModelAction] = useState<string | null>(null);
@@ -232,6 +233,7 @@ export default function ModelsTab({
         suite_ids: mode === "custom" ? fullSuites : [],
         task_ids: mode === "custom" ? [...selectedTasks] : [],
         execution_provider: executionProvider,
+        session_name: sessionName.trim() || undefined,
       });
       setNotice(
         `Run ${created.id.slice(0, 8)} started for ${created.selected_models.length} model(s).`,
@@ -360,16 +362,16 @@ export default function ModelsTab({
           title="Discovered Models"
           subtitle="Only one model may be resident in inference memory at a time. Loading a model releases all others first."
           action={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <input
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search models…"
                 aria-label="Search models"
-                className={`w-44 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted ${focusRing}`}
+                className={`w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted sm:w-44 ${focusRing}`}
               />
-              <div className="flex overflow-hidden rounded-md border border-line">
+              <div className="flex flex-wrap overflow-hidden rounded-md border border-line">
                 {(["all", ...PROVIDER_LIST] as ProviderFilter[]).map((filter) => (
                   <button
                     key={filter}
@@ -649,10 +651,24 @@ export default function ModelsTab({
             })}
           </ul>
         )}
-        <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-3 border-t border-line px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <label htmlFor="session-name" className="text-[11px] font-medium text-muted">
+              Session:
+            </label>
+            <input
+              id="session-name"
+              type="text"
+              maxLength={80}
+              value={sessionName}
+              onChange={(event) => setSessionName(event.target.value)}
+              placeholder="Session name (timestamp added automatically)"
+              className={`w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink placeholder:text-muted sm:w-64 ${focusRing}`}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium text-muted">Runtime:</span>
-            <div className="flex overflow-hidden rounded-md border border-line">
+            <div className="flex flex-wrap overflow-hidden rounded-md border border-line">
               {(
                 [
                   { id: "native", label: "Native Provider" },

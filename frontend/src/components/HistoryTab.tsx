@@ -143,7 +143,7 @@ export default function HistoryTab({
               <caption className="sr-only">Recorded benchmark runs with scores, status, and export actions.</caption>
               <thead>
                 <tr className="bg-elevated/60 text-left">
-                  <th scope="col" className="px-4 py-2 font-semibold text-muted uppercase">Created</th>
+                  <th scope="col" className="px-4 py-2 font-semibold text-muted uppercase">Session &amp; Time</th>
                   <th scope="col" className="px-3 py-2 font-semibold text-muted uppercase">Run ID</th>
                   <th scope="col" className="px-3 py-2 font-semibold text-muted uppercase">Mode</th>
                   <th scope="col" className="px-3 py-2 font-semibold text-muted uppercase">Status</th>
@@ -163,7 +163,14 @@ export default function HistoryTab({
                       key={run.id}
                       className={`border-t border-line transition-colors ${active ? "bg-accent/5" : "hover:bg-elevated/30"}`}
                     >
-                      <td className="px-4 py-2 font-mono tabular-nums text-ink">{timestamp(run.created_at)}</td>
+                      <td className="px-4 py-2 text-ink">
+                        <div className="font-medium text-ink">
+                          {run.session_name || `Benchmark · ${shortId(run.id)}`}
+                        </div>
+                        <div className="font-mono text-[10px] tabular-nums text-muted">
+                          {timestamp(run.created_at)}
+                        </div>
+                      </td>
                       <td className="px-3 py-2 font-mono text-ink/80" title={run.id}>{shortId(run.id)}</td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap items-center gap-1">
@@ -213,7 +220,7 @@ export default function HistoryTab({
       {selectedId ? (
         <Card>
           <CardHeader
-            title="Task Results"
+            title={detail?.session_name ? `Task Results · ${detail.session_name}` : "Task Results"}
             subtitle={detail ? `${detail.task_results.length} recorded task results · click a row for the full trace` : "Loading task results…"}
             action={
               detail ? (

@@ -511,12 +511,15 @@ export default function LiveMonitorTab({
               return right.created_at.localeCompare(left.created_at);
             }).map((run) => (
               <option key={run.id} value={run.id}>
-                {run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
+                {run.session_name || run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
               </option>
             ))}
           </select>
           {activeRun ? (
             <>
+              {activeRun.session_name ? (
+                <Pill tone="neutral">{activeRun.session_name}</Pill>
+              ) : null}
               <Pill tone={activeRun.status === "running" ? "warn" : activeRun.status === "completed" ? "good" : "neutral"}>
                 {activeRun.status === "running" ? <Spinner /> : null}
                 {activeRun.status}

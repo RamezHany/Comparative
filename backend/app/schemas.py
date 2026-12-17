@@ -151,6 +151,7 @@ class BenchmarkRunCreate(BaseModel):
 
     mode: Literal["full", "custom"] = "full"
     execution_provider: ExecutionProvider = "native"
+    session_name: str | None = Field(default=None, max_length=120)
     model_ids: list[str] = Field(default_factory=list)
     suite_ids: list[str] = Field(default_factory=list)
     task_ids: list[str] = Field(default_factory=list)
@@ -165,6 +166,7 @@ class BenchmarkRunSummary(BaseModel):
     status: str
     mode: str
     execution_provider: ExecutionProvider = "native"
+    session_name: str = ""
     selected_models: list[str] = Field(default_factory=list)
     selected_suites: list[str] = Field(default_factory=list)
     selected_tasks: list[str] = Field(default_factory=list)
@@ -185,6 +187,7 @@ class BenchmarkRunSummary(BaseModel):
             status=str(row["status"]),
             mode=str(row["mode"]),
             execution_provider=execution_provider,
+            session_name=str(row.get("session_name") or ""),
             selected_models=json.loads(row.get("selected_models_json") or "[]"),
             selected_suites=json.loads(row.get("selected_suites_json") or "[]"),
             selected_tasks=json.loads(row.get("selected_tasks_json") or "[]"),

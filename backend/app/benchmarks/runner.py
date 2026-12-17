@@ -108,6 +108,7 @@ class BenchmarkRunner:
         suite_ids: Sequence[str] | None = None,
         task_ids: Sequence[str] | None = None,
         execution_provider: str = "native",
+        session_name: str | None = None,
     ) -> dict[str, Any]:
         """Create a run, launch it in the background, and return its initial row."""
         if mode not in {"full", "custom"}:
@@ -146,13 +147,20 @@ class BenchmarkRunner:
                 model for model in discovered if model.provider == "unsloth"
             ]
             run_id = str(uuid.uuid4())
-            created_at = datetime.now().astimezone().isoformat()
+            now = datetime.now().astimezone()
+            created_at = now.isoformat()
+            stamp = now.strftime("%Y-%m-%d %H:%M")
+            raw_session = (session_name or "").strip()[:120]
+            resolved_session = (
+                f"{raw_session} · {stamp}" if raw_session else f"Benchmark · {stamp}"
+            )
             await self.database.create_run(
                 run_id=run_id,
                 created_at=created_at,
                 status="running",
                 mode=mode,
                 execution_provider=execution_provider,
+                session_name=resolved_session,
                 selected_models_json=json.dumps([model.id for model in models]),
                 selected_suites_json=json.dumps(selected_suites),
                 selected_tasks_json=json.dumps(selected_tasks),
@@ -183,6 +191,7 @@ class BenchmarkRunner:
                 "status": "running",
                 "mode": mode,
                 "execution_provider": execution_provider,
+                "session_name": resolved_session,
                 "selected_models": [model.id for model in models],
                 "selected_suites": selected_suites,
                 "selected_tasks": selected_tasks,

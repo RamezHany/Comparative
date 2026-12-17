@@ -320,6 +320,8 @@ async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSumma
         kwargs: dict[str, Any] = {}
         if request.execution_provider != "native":
             kwargs["execution_provider"] = request.execution_provider
+        if request.session_name and request.session_name.strip():
+            kwargs["session_name"] = request.session_name.strip()
         created = await benchmark_runner.start_run(
             request.mode,
             request.model_ids,

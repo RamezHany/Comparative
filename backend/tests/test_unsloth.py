@@ -532,5 +532,52 @@ async def test_unsloth_unload_prefers_active_loaded_key(
     assert resident == set()
 
 
+def test_api_persists_session_name_with_timestamp(monkeypatch: Any) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_start(
+        mode: str,
+        model_ids: Any = None,
+        suite_ids: Any = None,
+        task_ids: Any = None,
+        execution_provider: str = "native",
+        session_name: str | None = None,
+    ) -> dict[str, Any]:
+        captured["session_name"] = session_name
+        return {
+            "id": "run-session",
+            "created_at": "2026-12-17T18:05:00+02:00",
+            "finished_at": None,
+            "status": "running",
+            "mode": mode,
+            "execution_provider": execution_provider,
+            "session_name": f"{session_name} · 2026-12-17 18:05",
+            "selected_models": model_ids or [],
+            "selected_suites": suite_ids or [],
+            "selected_tasks": task_ids or [],
+            "summary": None,
+            "error": None,
+        }
+
+    monkeypatch.setattr(routes.benchmark_runner, "start_run", fake_start)
+
+    with TestClient(app_main.app) as client:
+        response = client.post(
+            "/api/benchmarks/runs",
+            json={
+                "mode": "custom",
+                "model_ids": ["unsloth:qwen2.5-7b"],
+                "suite_ids": ["coding_engineering"],
+                "task_ids": ["coding_bug_fix"],
+                "execution_provider": "unsloth",
+                "session_name": "Gemma Full",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert captured["session_name"] == "Gemma Full"
+        assert data["session_name"].startswith("Gemma Full · ")
+
+
 async def _async_val(value: Any) -> Any:
     return value

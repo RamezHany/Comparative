@@ -152,7 +152,7 @@ export default function ComparisonTab({
           }
         />
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-          <div className="flex overflow-hidden rounded-md border border-line">
+          <div className="flex flex-wrap overflow-hidden rounded-md border border-line">
             <button
               type="button"
               onClick={setGlobal}
@@ -184,7 +184,7 @@ export default function ComparisonTab({
               <option value="">Select a run…</option>
               {runs.map((run) => (
                 <option key={run.id} value={run.id}>
-                  {run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
+                  {run.session_name || run.id.slice(0, 8)} · {run.status} · {timestamp(run.created_at)}
                 </option>
               ))}
             </select>
