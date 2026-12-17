@@ -7,7 +7,8 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - ./backend/.env
+      - path: ./backend/.env
+        required: false
     environment:
       BENCH_OLLAMA_BASE_URL: ${BENCH_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       BENCH_LMSTUDIO_BASE_URL: ${BENCH_LMSTUDIO_BASE_URL:-http://host.docker.internal:1234}
@@ -23,12 +24,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        BENCH_BACKEND_ORIGIN: http://backend:8000
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-}
     container_name: ai-local-bench-frontend
     ports:
       - "3000:3000"
     environment:
       BENCH_BACKEND_ORIGIN: http://backend:8000
-      NEXT_PUBLIC_API_BASE: http://127.0.0.1:8000
     depends_on:
       - backend
     restart: unless-stopped
