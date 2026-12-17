@@ -17,6 +17,9 @@ from app.services.discovery import (
     matches_loaded_key,
     ollama_loaded_keys,
     run_lms,
+    unsloth_headers,
+    unsloth_loaded_keys,
+    unsloth_reports_loaded_state,
     validate_model_key,
 )
 
@@ -32,6 +35,8 @@ class ModelLifecycleManager:
         self.config = config or settings
         # One lock for every mutating lifecycle operation, including verification.
         self._lock = asyncio.Lock()
+        # Unsloth Studio is optional; fail closed once observed active on the host.
+        self._unsloth_active = False
 
     async def _request(
         self,
@@ -40,10 +45,13 @@ class ModelLifecycleManager:
         payload: dict[str, Any] | None = None,
         *,
         base_url: str | None = None,
+        headers: dict[str, str] | None = None,
         timeout_sec: float = 5.0,
     ) -> Any:
         url = base_url or self.config.ollama_base_url
-        async with httpx.AsyncClient(base_url=url, timeout=timeout_sec) as client:
+        async with httpx.AsyncClient(
+            base_url=url, headers=headers, timeout=timeout_sec
+        ) as client:
             response = await client.request(method, path, json=payload)
             response.raise_for_status()
             if not response.content:
@@ -77,21 +85,40 @@ class ModelLifecycleManager:
         except (httpx.HTTPError, ValueError, OSError):
             return None
 
+    async def _unsloth_loaded_keys(self) -> set[str] | None:
+        """Return resident Unsloth keys, or None when Unsloth is unreachable."""
+        try:
+            payload = await self._request(
+                "GET",
+                "/v1/models",
+                base_url=self.config.unsloth_base_url,
+                headers=unsloth_headers(self.config),
+            )
+            self._unsloth_active = True
+            return unsloth_loaded_keys(payload)
+        except (httpx.HTTPError, ValueError, OSError):
+            return None
+
     async def get_loaded_models(self) -> LifecycleStatus:
         """Report which models are resident; unknown provider state is not clean."""
-        ollama, lmstudio = await asyncio.gather(
-            self._ollama_loaded_keys(), self._lmstudio_loaded_keys()
+        ollama, lmstudio, unsloth = await asyncio.gather(
+            self._ollama_loaded_keys(),
+            self._lmstudio_loaded_keys(),
+            self._unsloth_loaded_keys(),
         )
         unreachable: list[str] = []
         if ollama is None:
             unreachable.append("ollama")
         if lmstudio is None:
             unreachable.append("lmstudio")
+        if unsloth is None and self._unsloth_active:
+            unreachable.append("unsloth")
         return LifecycleStatus(
             loaded_ollama=sorted(ollama or set()),
             loaded_lmstudio=sorted(lmstudio or set()),
+            loaded_unsloth=sorted(unsloth or set()),
             unreachable_providers=unreachable,
-            clean=not unreachable and not ollama and not lmstudio,
+            clean=not unreachable and not ollama and not lmstudio and not unsloth,
         )
 
     async def _run_ollama_cli(self, *args: str) -> bool:
@@ -131,9 +158,38 @@ class ModelLifecycleManager:
         if not await self._run_ollama_cli("stop", validate_model_key(model_key)):
             raise RuntimeError(f"Ollama CLI failed to stop {model_key}")
 
+    async def _unload_unsloth_once(self, model_key: str) -> None:
+        """Ask Unsloth Studio to unload an active model from inference memory."""
+        headers = unsloth_headers(self.config)
+        for payload in ({"model_path": model_key}, {"model": model_key}, {}):
+            try:
+                await self._request(
+                    "POST",
+                    "/api/inference/unload",
+                    payload,
+                    base_url=self.config.unsloth_base_url,
+                    headers=headers,
+                    timeout_sec=10.0,
+                )
+                return
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (404, 405):
+                    return
+                if exc.response.status_code == 422:
+                    continue
+                raise RuntimeError(
+                    f"Unsloth Studio failed to unload {model_key}: {exc}"
+                ) from exc
+            except (httpx.HTTPError, ValueError, OSError) as exc:
+                raise RuntimeError(
+                    f"Unsloth Studio failed to unload {model_key}: {exc}"
+                ) from exc
+
     async def _force_unload(self, status: LifecycleStatus) -> None:
         for key in status.loaded_ollama:
             await self._unload_ollama_once(key)
+        for key in status.loaded_unsloth:
+            await self._unload_unsloth_once(key)
         # Clear LM Studio even if its loaded-model report is stale, but do not
         # issue commands to a provider whose state is unknown: fail closed via
         # the reported status instead of assuming the memory is clean.
@@ -156,13 +212,18 @@ class ModelLifecycleManager:
 
         while True:
             status = await self.get_loaded_models()
-            if not status.loaded_ollama and not status.loaded_lmstudio:
+            if (
+                not status.loaded_ollama
+                and not status.loaded_lmstudio
+                and not status.loaded_unsloth
+            ):
                 break
             if loop.time() >= deadline:
                 raise RuntimeError(
                     "Models could not be unloaded within "
                     f"{timeout_sec:.1f}s: ollama={status.loaded_ollama}, "
-                    f"lmstudio={status.loaded_lmstudio}"
+                    f"lmstudio={status.loaded_lmstudio}, "
+                    f"unsloth={status.loaded_unsloth}"
                 )
             await asyncio.sleep(_POLL_INTERVAL_SEC)
             await self._force_unload(status)
@@ -277,6 +338,72 @@ class ModelLifecycleManager:
                         f"{timeout_sec:.1f}s"
                     )
                 await asyncio.sleep(_POLL_INTERVAL_SEC)
+        elif provider == "unsloth":
+            self._unsloth_active = True
+            headers = unsloth_headers(self.config)
+            loaded_via_chat = False
+            try:
+                await self._request(
+                    "POST",
+                    "/api/inference/load",
+                    {"model_path": model_key},
+                    base_url=self.config.unsloth_base_url,
+                    headers=headers,
+                    timeout_sec=min(timeout_sec, 60.0),
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code not in (404, 405):
+                    raise RuntimeError(
+                        f"Failed to load Unsloth model {model_key}: {exc}"
+                    ) from exc
+                try:
+                    await self._request(
+                        "POST",
+                        "/v1/chat/completions",
+                        {
+                            "model": model_key,
+                            "messages": [{"role": "user", "content": "ping"}],
+                            "max_tokens": 1,
+                            "stream": False,
+                        },
+                        base_url=self.config.unsloth_base_url,
+                        headers=headers,
+                        timeout_sec=min(timeout_sec, 60.0),
+                    )
+                    loaded_via_chat = True
+                except (httpx.HTTPError, ValueError, OSError) as chat_exc:
+                    raise RuntimeError(
+                        f"Failed to load Unsloth model {model_key}: {chat_exc}"
+                    ) from chat_exc
+            except (httpx.HTTPError, ValueError, OSError) as exc:
+                raise RuntimeError(
+                    f"Failed to load Unsloth model {model_key}: {exc}"
+                ) from exc
+
+            while True:
+                try:
+                    models_payload = await self._request(
+                        "GET",
+                        "/v1/models",
+                        base_url=self.config.unsloth_base_url,
+                        headers=headers,
+                    )
+                except (httpx.HTTPError, ValueError, OSError):
+                    models_payload = None
+                if models_payload is not None:
+                    if not unsloth_reports_loaded_state(models_payload) and loaded_via_chat:
+                        break
+                    if any(
+                        matches_loaded_key(key, model_key)
+                        for key in unsloth_loaded_keys(models_payload)
+                    ):
+                        break
+                if loop.time() >= deadline:
+                    raise RuntimeError(
+                        f"Unsloth model {model_key} was not loaded within "
+                        f"{timeout_sec:.1f}s"
+                    )
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
         else:
             raise ValueError(f"Unsupported provider: {provider}")
 
@@ -305,6 +432,15 @@ class ModelLifecycleManager:
             ):
                 if loop.time() >= deadline:
                     raise RuntimeError(f"LM Studio model {model_key} is still loaded")
+                await asyncio.sleep(_POLL_INTERVAL_SEC)
+        elif provider == "unsloth":
+            await self._unload_unsloth_once(model_key)
+            while any(
+                matches_loaded_key(key, model_key)
+                for key in (await self._unsloth_loaded_keys() or set())
+            ):
+                if loop.time() >= deadline:
+                    raise RuntimeError(f"Unsloth model {model_key} is still loaded")
                 await asyncio.sleep(_POLL_INTERVAL_SEC)
         else:
             raise ValueError(f"Unsupported provider: {provider}")

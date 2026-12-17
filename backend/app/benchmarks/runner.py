@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
@@ -98,10 +99,13 @@ class BenchmarkRunner:
         model_ids: Sequence[str] | None = None,
         suite_ids: Sequence[str] | None = None,
         task_ids: Sequence[str] | None = None,
+        execution_provider: str = "native",
     ) -> dict[str, Any]:
         """Create a run, launch it in the background, and return its initial row."""
         if mode not in {"full", "custom"}:
             raise ValueError(f"Unsupported run mode: {mode}")
+        if execution_provider not in {"native", "unsloth"}:
+            raise ValueError(f"Unsupported execution provider: {execution_provider}")
         selected_suites = list(suite_ids or [])
         unknown_suites = set(selected_suites) - {suite.id for suite in SUITES}
         if unknown_suites:
@@ -118,9 +122,21 @@ class BenchmarkRunner:
                 raise RunConflictError(
                     f"A benchmark run is already active: {self._active_run_id}"
                 )
-            models = await self._select_models(mode, list(model_ids or []))
+            discovered, statuses = await self.discover()
+            if (
+                execution_provider == "unsloth"
+                and "unsloth" in statuses
+                and not statuses["unsloth"].reachable
+            ):
+                raise ValueError(
+                    "Unsloth Studio is not reachable; start Unsloth Studio or select Native Providers."
+                )
+            models = self._filter_models(discovered, mode, list(model_ids or []))
             if not models:
                 raise ValueError("No LLM models available for benchmarking")
+            unsloth_models = [
+                model for model in discovered if model.provider == "unsloth"
+            ]
             run_id = str(uuid.uuid4())
             created_at = datetime.now().astimezone().isoformat()
             await self.database.create_run(
@@ -128,6 +144,7 @@ class BenchmarkRunner:
                 created_at=created_at,
                 status="running",
                 mode=mode,
+                execution_provider=execution_provider,
                 selected_models_json=json.dumps([model.id for model in models]),
                 selected_suites_json=json.dumps(selected_suites),
                 selected_tasks_json=json.dumps(selected_tasks),
@@ -135,7 +152,15 @@ class BenchmarkRunner:
             )
             self._active_run_id = run_id
             task = asyncio.create_task(
-                self._execute(run_id, models, tasks, selected_suites, selected_tasks)
+                self._execute(
+                    run_id,
+                    models,
+                    tasks,
+                    selected_suites,
+                    selected_tasks,
+                    execution_provider,
+                    unsloth_models,
+                )
             )
             self._active_task = task
             task.add_done_callback(
@@ -149,6 +174,7 @@ class BenchmarkRunner:
                 "finished_at": None,
                 "status": "running",
                 "mode": mode,
+                "execution_provider": execution_provider,
                 "selected_models": [model.id for model in models],
                 "selected_suites": selected_suites,
                 "selected_tasks": selected_tasks,
@@ -156,10 +182,9 @@ class BenchmarkRunner:
                 "error": None,
             }
 
-    async def _select_models(
-        self, mode: str, model_ids: list[str]
+    def _filter_models(
+        self, discovered: Sequence[DiscoveredModel], mode: str, model_ids: list[str]
     ) -> list[DiscoveredModel]:
-        discovered, _statuses = await self.discover()
         models = [model for model in discovered if model.model_type == "llm"]
         if mode == "custom" and model_ids:
             wanted = set(model_ids)
@@ -171,6 +196,57 @@ class BenchmarkRunner:
                 )
             return selected
         return models
+
+    @staticmethod
+    def _normalize_model_name(name: str) -> str:
+        cleaned = name.strip().lower().split("@", 1)[0].rsplit("/", 1)[-1]
+        cleaned = re.sub(r":latest$", "", cleaned)
+        cleaned = re.sub(r"-gguf$", "", cleaned)
+        return re.sub(r"[:/_]+", "-", cleaned)
+
+    def _resolve_runtime_model(
+        self,
+        model: DiscoveredModel,
+        execution_provider: str,
+        unsloth_models: Sequence[DiscoveredModel],
+    ) -> DiscoveredModel:
+        """Route a discovered model through Unsloth Studio when requested."""
+        if execution_provider != "unsloth" or model.provider == "unsloth":
+            return model
+        resolved_key = model.model_key
+        exact = next(
+            (
+                candidate.model_key
+                for candidate in unsloth_models
+                if candidate.model_key == model.model_key
+                or candidate.display_name == model.model_key
+            ),
+            None,
+        )
+        if exact is not None:
+            resolved_key = exact
+        else:
+            target_norm = self._normalize_model_name(model.model_key)
+            fuzzy = next(
+                (
+                    candidate.model_key
+                    for candidate in unsloth_models
+                    if self._normalize_model_name(candidate.model_key) == target_norm
+                    or self._normalize_model_name(candidate.display_name) == target_norm
+                ),
+                None,
+            )
+            if fuzzy is not None:
+                resolved_key = fuzzy
+        return model.model_copy(
+            update={
+                "provider": "unsloth",
+                "model_key": resolved_key,
+                "capabilities": [
+                    cap for cap in model.capabilities if cap != "decision"
+                ],
+            }
+        )
 
     def cancel_run(self, run_id: str) -> bool:
         """Request cooperative cancellation; the current step still finishes cleanly."""
@@ -280,6 +356,8 @@ class BenchmarkRunner:
         tasks: Sequence[BenchmarkTask],
         selected_suites: Sequence[str] = (),
         selected_tasks: Sequence[str] = (),
+        execution_provider: str = "native",
+        unsloth_models: Sequence[DiscoveredModel] = (),
     ) -> None:
         summary: dict[str, Any] = {
             "models_total": len(models),
@@ -295,28 +373,31 @@ class BenchmarkRunner:
             for model in models:
                 if self._cancelled(run_id):
                     break
+                runtime_model = self._resolve_runtime_model(
+                    model, execution_provider, unsloth_models
+                )
                 model_tasks = self._select_tasks_for_model(
-                    model, tasks, selected_suites, selected_tasks
+                    runtime_model, tasks, selected_suites, selected_tasks
                 )
                 await self._emit(
                     run_id,
                     "model_loading",
                     {
-                        "model_id": model.id,
-                        "display_name": model.display_name,
-                        "provider": model.provider,
+                        "model_id": runtime_model.id,
+                        "display_name": runtime_model.display_name,
+                        "provider": runtime_model.provider,
                     },
                 )
                 try:
                     load_time_ms = await self.lifecycle_manager.load_model(
-                        model.provider, model.model_key
+                        runtime_model.provider, runtime_model.model_key
                     )
                     await self._emit(
                         run_id,
                         "model_loaded",
                         {
-                            "model_id": model.id,
-                            "provider": model.provider,
+                            "model_id": runtime_model.id,
+                            "provider": runtime_model.provider,
                             "load_time_ms": load_time_ms,
                         },
                     )
@@ -324,21 +405,26 @@ class BenchmarkRunner:
                         if self._cancelled(run_id):
                             break
                         await self._run_task(
-                            run_id, model, task, load_time_ms, summary
+                            run_id, runtime_model, task, load_time_ms, summary
                         )
                     if not self._cancelled(run_id):
                         summary["models_completed"] += 1
                 except Exception as exc:  # One model must not abort the whole run.
                     safe = safe_message(exc, "Model execution")
-                    summary["errors"].append(f"{model.id}: {safe}")
+                    summary["errors"].append(f"{runtime_model.id}: {safe}")
                     await self._emit(
-                        run_id, "model_error", {"model_id": model.id, "error": safe}
+                        run_id,
+                        "model_error",
+                        {"model_id": runtime_model.id, "error": safe},
                     )
                 finally:
                     await self._emit(
                         run_id,
                         "model_unloading",
-                        {"model_id": model.id, "provider": model.provider},
+                        {
+                            "model_id": runtime_model.id,
+                            "provider": runtime_model.provider,
+                        },
                     )
                     clean = False
                     unload_error: str | None = None

@@ -61,14 +61,16 @@ _discovery_cache: dict[str, dict[str, Any]] = {}
 
 def _is_model_loaded(model: dict[str, Any], lifecycle: LifecycleStatus) -> bool:
     """Resolve a discovered model's residency against the live lifecycle state."""
+    provider = model["provider"]
+    if provider == "ollama":
+        keys = lifecycle.loaded_ollama
+        return model["model_key"] in keys
     keys = (
-        lifecycle.loaded_ollama
-        if model["provider"] == "ollama"
-        else lifecycle.loaded_lmstudio
+        lifecycle.loaded_lmstudio
+        if provider == "lmstudio"
+        else lifecycle.loaded_unsloth
     )
     model_key = model["model_key"]
-    if model["provider"] == "ollama":
-        return model_key in keys
     return any(key == model_key or key.startswith(f"{model_key}@") for key in keys)
 
 
@@ -314,8 +316,15 @@ async def benchmark_suites() -> BenchmarkSuiteListResponse:
 async def create_benchmark_run(request: BenchmarkRunCreate) -> BenchmarkRunSummary:
     """Start a sequential benchmark run in the background."""
     try:
+        kwargs: dict[str, Any] = {}
+        if request.execution_provider != "native":
+            kwargs["execution_provider"] = request.execution_provider
         created = await benchmark_runner.start_run(
-            request.mode, request.model_ids, request.suite_ids, request.task_ids
+            request.mode,
+            request.model_ids,
+            request.suite_ids,
+            request.task_ids,
+            **kwargs,
         )
     except RunConflictError as exc:
         raise HTTPException(

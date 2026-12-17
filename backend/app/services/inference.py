@@ -13,6 +13,7 @@ import httpx
 
 from app.config import Settings, settings
 from app.schemas import DiscoveredModel
+from app.services.discovery import unsloth_headers
 
 _TOOL_CALL_BLOCK = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", re.DOTALL)
@@ -365,7 +366,14 @@ class InferenceClient:
             return (self.config.ollama_base_url, "/api/chat", payload)
         if model.provider == "lmstudio":
             return (self.config.lmstudio_base_url, "/v1/chat/completions", payload)
+        if model.provider == "unsloth":
+            return (self.config.unsloth_base_url, "/v1/chat/completions", payload)
         raise ValueError(f"Unsupported provider: {model.provider}")
+
+    def _headers_for(self, model: DiscoveredModel) -> dict[str, str]:
+        if model.provider == "unsloth":
+            return unsloth_headers(self.config)
+        return {}
 
     async def _stream_once(
         self,
@@ -383,7 +391,11 @@ class InferenceClient:
         completion_tokens = 0
         ttft_ms = 0.0
 
-        async with httpx.AsyncClient(base_url=base_url, timeout=timeout_sec) as client:
+        async with httpx.AsyncClient(
+            base_url=base_url,
+            headers=self._headers_for(model),
+            timeout=timeout_sec,
+        ) as client:
             async with client.stream("POST", path, json=payload) as response:
                 if response.status_code in (400, 422):
                     body = await response.aread()
@@ -442,7 +454,7 @@ class InferenceClient:
                     for raw_call in raw_calls:
                         if ttft_ms == 0.0:
                             ttft_ms = (time.perf_counter() - started) * 1000.0
-                        if model.provider == "lmstudio":
+                        if model.provider in {"lmstudio", "unsloth"}:
                             index = (
                                 _safe_int(raw_call.get("index"))
                                 if isinstance(raw_call, Mapping)

@@ -53,6 +53,7 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 | --- | --- | --- |
 | `detect_lms_cli()` | function | Returns `shutil.which("lms")`, the executable default install path (`~/.lmstudio/bin/lms.exe` on Windows, `~/.lmstudio/bin/lms` on POSIX), or `lms` when none is found. |
 | `detect_ollama_cli()` | function | Returns `shutil.which("ollama")` or the literal `"ollama"`. |
+| `detect_unsloth_cli()` | function | Returns `shutil.which("unsloth")` or the literal `"unsloth"`. |
 | `BACKEND_ROOT` | constant | `Path(__file__).resolve().parent.parent`, i.e. `backend/`. |
 | `Settings` | Pydantic `BaseSettings` class | `env_prefix="BENCH_"`, `env_file=BACKEND_ROOT / ".env"`, `extra="forbid"`. |
 | `settings` | module object | Process-wide `Settings()` instance. |
@@ -63,8 +64,11 @@ Loads settings from the environment with the `BENCH_` prefix and from `backend/.
 | --- | --- | --- |
 | `ollama_base_url` | `str` | `http://localhost:11434` |
 | `lmstudio_base_url` | `str` | `http://localhost:1234` |
+| `unsloth_base_url` | `str` | `http://localhost:8888` |
+| `unsloth_api_key` | `str` | `""` |
 | `lms_cli_path` | `str` | `detect_lms_cli()` |
 | `ollama_cli_path` | `str` | `detect_ollama_cli()` |
+| `unsloth_cli_path` | `str` | `detect_unsloth_cli()` |
 | `db_path` | `Path` | `BACKEND_ROOT / "data" / "benchmarks.db"` |
 | `cors_origins` | `list[str]` | `http://localhost:3000`, `http://127.0.0.1:3000` |
 | `auth_username` | `str` | `""` |

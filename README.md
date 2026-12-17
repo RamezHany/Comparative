@@ -2,7 +2,7 @@
 
 # AI Local Bench
 
-AI Local Bench is an open-source local-model benchmarking dashboard for developers and researchers who need to know which model actually fits their machine. It discovers models from live Ollama and LM Studio endpoints, runs them one at a time under strict memory management, scores them on fourteen fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
+AI Local Bench is an open-source local-model benchmarking dashboard for developers and researchers who need to know which model actually fits their machine. It discovers models from live Ollama, LM Studio, and Unsloth Studio endpoints, runs them one at a time under strict memory management (natively or routed through Unsloth Studio), scores them on fourteen fixed tasks, and turns the results into a leaderboard, a "When to Use Each Model" advisor, and CSV exports.
 
 Everything runs locally. No model list, telemetry value, or benchmark result is hardcoded.
 
@@ -18,8 +18,9 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 
 ## Key Features
 
-- **Live Discovery.** Queries Ollama at `http://localhost:11434` and LM Studio at `http://localhost:1234` plus the `lms` CLI. Embedding models are hidden unless requested, and provider reachability is reported next to the model list.
-- **Strict Sequential Memory Management.** Only one model runs at a time. Every model is unloaded from both providers before the next one loads, and the clean state is verified after each unload.
+- **Live Discovery.** Queries Ollama at `http://localhost:11434`, LM Studio at `http://localhost:1234` plus the `lms` CLI, and Unsloth Studio at `http://localhost:8888`. Embedding models are hidden unless requested, and provider reachability is reported next to the model list.
+- **Execution Runtime Selector.** Run each model on its native provider or route all selected models (including Ollama and LM Studio models) through **Unsloth Studio** (`execution_provider="unsloth"`).
+- **Strict Sequential Memory Management.** Only one model runs at a time. Every model is unloaded from all active providers before the next one loads, and the clean state is verified after each unload.
 - **Hardware-Fit Model Finder.** Compares live CPU, RAM, and GPU data with discovered model metadata through the `/api/finder/*` endpoints, so you can see which local models fit your machine before starting a run.
 - **Persistent Background Runs across tab closures.** Progress streams over Server-Sent Events. The runner buffers each run's events, so closing or refreshing a tab and reopening the run replays progress and resumes the live stream.
 - **`.env` Username/Password Protection.** Set `BENCH_AUTH_USERNAME`, `BENCH_AUTH_PASSWORD`, and `BENCH_AUTH_SECRET` to require a local login with a signed session.
