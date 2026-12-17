@@ -1,0 +1,37 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-local-bench-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      BENCH_OLLAMA_BASE_URL: ${BENCH_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      BENCH_LMSTUDIO_BASE_URL: ${BENCH_LMSTUDIO_BASE_URL:-http://host.docker.internal:1234}
+      BENCH_UNSLOTH_BASE_URL: ${BENCH_UNSLOTH_BASE_URL:-http://host.docker.internal:8888}
+      BENCH_CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - bench_data:/app/backend/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai-local-bench-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      BENCH_BACKEND_ORIGIN: http://backend:8000
+      NEXT_PUBLIC_API_BASE: http://127.0.0.1:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  bench_data:
