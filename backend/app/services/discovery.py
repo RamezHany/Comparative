@@ -174,17 +174,22 @@ def unsloth_headers(config: Settings | None = None) -> dict[str, str]:
 
 
 def _unsloth_model_key(entry: Mapping[str, Any]) -> str:
-    raw_id = _text(entry.get("id"))
-    display_name = _text(entry.get("display_name")) or _text(entry.get("displayName"))
-    quant = _text(entry.get("quant")) or _text(entry.get("quantization"))
-    if display_name and quant and ":" not in display_name and (not raw_id or ":" not in raw_id):
-        if quant.lower() not in display_name.lower():
-            return f"{display_name}:{quant}"
     for name in ("id", "model_path", "modelPath", "modelKey", "model_key", "name"):
         key = _text(entry.get(name))
         if key:
             return key
     return ""
+
+
+def matches_unsloth_key(loaded_key: str, model_key: str) -> bool:
+    """Match exact Unsloth IDs, active bare display_name IDs, and quantized forms."""
+    if matches_loaded_key(loaded_key, model_key):
+        return True
+    loaded_tail = loaded_key.strip().lower().split(":", 1)[0].rsplit("/", 1)[-1]
+    model_tail = model_key.strip().lower().split(":", 1)[0].rsplit("/", 1)[-1]
+    if loaded_tail and loaded_tail == model_tail:
+        return True
+    return loaded_key.strip().lower() == model_key.strip().lower()
 
 
 def _is_unsloth_entry_loaded(entry: Mapping[str, Any]) -> bool:
@@ -567,7 +572,39 @@ def parse_unsloth_models(payload: Any) -> list[DiscoveredModel]:
                 capabilities=capabilities,
             )
         )
-    return models
+    # When a local model is loaded via ref:, /v1/models emits both a bare loaded
+    # entry (id == display_name) and the unloaded catalog entry (org/name). Merge them.
+    bare_loaded = {
+        m.model_key.lower(): m for m in models if m.is_loaded and "/" not in m.model_key
+    }
+    if not bare_loaded:
+        return models
+    merged: list[DiscoveredModel] = []
+    consumed_bare: set[str] = set()
+    for model in models:
+        bare_key = model.model_key.lower()
+        if bare_key in bare_loaded and any(
+            other is not model
+            and (
+                other.display_name.lower() == bare_key
+                or other.model_key.rsplit("/", 1)[-1].lower() == bare_key
+            )
+            for other in models
+        ):
+            continue
+        match = bare_loaded.get(model.display_name.lower()) or bare_loaded.get(
+            model.model_key.rsplit("/", 1)[-1].lower()
+        )
+        if match is not None and match is not model:
+            consumed_bare.add(match.model_key.lower())
+            model = model.model_copy(
+                update={
+                    "is_loaded": True,
+                    "max_context_length": match.max_context_length or model.max_context_length,
+                }
+            )
+        merged.append(model)
+    return merged
 
 
 async def discover_unsloth_models() -> tuple[list[DiscoveredModel], ProviderStatus]:

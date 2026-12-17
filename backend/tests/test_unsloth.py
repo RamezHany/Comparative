@@ -360,23 +360,68 @@ def test_api_accepts_execution_provider(monkeypatch: Any) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unsloth_gguf_display_quant_key_and_reuse_loaded(
+async def test_unsloth_ref_load_spec_and_reuse_loaded(
     tmp_path: Path,
+    monkeypatch: Any,
 ) -> None:
     parsed = discovery.parse_unsloth_models(
         {
             "data": [
                 {
+                    "id": "gemma-4-E4B-it-GGUF",
+                    "quant": "Q4_K_M",
+                    "loaded": True,
+                    "context_length": 42752,
+                },
+                {
                     "id": "lmstudio-community/gemma-4-E4B-it-GGUF",
                     "display_name": "gemma-4-E4B-it-GGUF",
                     "quant": "Q4_K_M",
-                    "loaded": True,
-                }
+                    "loaded": False,
+                },
             ]
         }
     )
     assert len(parsed) == 1
-    assert parsed[0].model_key == "gemma-4-E4B-it-GGUF:Q4_K_M"
+    assert parsed[0].model_key == "lmstudio-community/gemma-4-E4B-it-GGUF"
+    assert parsed[0].is_loaded is True
+
+    manager = lifecycle.ModelLifecycleManager()
+
+    async def fake_request(
+        method: str, path: str, payload: Any = None, **_kwargs: Any
+    ) -> Any:
+        if method == "GET" and path == "/v1/models":
+            return {"data": [{"id": "lmstudio-community/gemma-4-E4B-it-GGUF", "quant": "Q4_K_M"}]}
+        if method == "GET" and path == "/api/hub/local":
+            return {
+                "models": [
+                    {
+                        "id": "lmstudio-community/gemma-4-E4B-it-GGUF",
+                        "load_id": "lmstudio-community/gemma-4-E4B-it-GGUF",
+                        "model_id": "lmstudio-community/gemma-4-E4B-it-GGUF",
+                        "partial": True,
+                        "capabilities": {"can_chat": False},
+                    },
+                    {
+                        "id": "ref:57aad82e0b3494186da756741015d4df",
+                        "load_id": "ref:57aad82e0b3494186da756741015d4df",
+                        "model_id": "lmstudio-community/gemma-4-E4B-it-GGUF",
+                        "display_name": "gemma-4-E4B-it-GGUF",
+                        "source": "lmstudio",
+                        "partial": False,
+                        "capabilities": {"can_chat": True},
+                    },
+                ]
+            }
+        return {}
+
+    monkeypatch.setattr(manager, "_request", fake_request)
+    load_path, variant = await manager._resolve_unsloth_load_spec(
+        "lmstudio-community/gemma-4-E4B-it-GGUF"
+    )
+    assert load_path == "ref:57aad82e0b3494186da756741015d4df"
+    assert variant == "Q4_K_M"
 
     lm_model = DiscoveredModel(
         id="lmstudio:google/gemma-4-e4b",
@@ -387,7 +432,7 @@ async def test_unsloth_gguf_display_quant_key_and_reuse_loaded(
     )
     resolved = BenchmarkRunner()._resolve_runtime_model(lm_model, "unsloth", parsed)
     assert resolved.provider == "unsloth"
-    assert resolved.model_key == "gemma-4-E4B-it-GGUF:Q4_K_M"
+    assert resolved.model_key == "lmstudio-community/gemma-4-E4B-it-GGUF"
 
     db = Database(tmp_path / "reuse.db")
     await db.init_db()
@@ -411,7 +456,7 @@ async def test_unsloth_gguf_display_quant_key_and_reuse_loaded(
             return LifecycleStatus(
                 loaded_ollama=[],
                 loaded_lmstudio=[],
-                loaded_unsloth=["gemma-4-E4B-it-GGUF:Q4_K_M"],
+                loaded_unsloth=["gemma-4-E4B-it-GGUF"],
                 clean=False,
             )
 

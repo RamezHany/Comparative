@@ -13,10 +13,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
+import httpx
+
 from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
 from app.benchmarks.suites import SUITES, BenchmarkTask, all_tasks, select_tasks
+from app.config import settings
 from app.db import WORKER_ID, Database, db
 from app.schemas import (
     BenchmarkRunDetail,
@@ -24,7 +27,12 @@ from app.schemas import (
     DiscoveredModel,
     LeaderboardResponse,
 )
-from app.services.discovery import discover_all_models, matches_loaded_key
+from app.services.discovery import (
+    discover_all_models,
+    matches_loaded_key,
+    matches_unsloth_key,
+    unsloth_headers,
+)
 from app.services.hardware import HardwareSampler
 from app.services.inference import InferenceClient, InferenceResult
 from app.services.errors import safe_message
@@ -279,9 +287,50 @@ class BenchmarkRunner:
         if any(items for name, items in provider_lists.items() if name != provider):
             return False
         target_loaded = list(provider_lists.get(provider, ()))
-        return len(target_loaded) == 1 and matches_loaded_key(
-            target_loaded[0], model_key
-        )
+        if len(target_loaded) != 1:
+            return False
+        if provider == "unsloth":
+            return (
+                matches_unsloth_key(target_loaded[0], model_key)
+                or self._normalize_model_name(target_loaded[0])
+                == self._normalize_model_name(model_key)
+            )
+        return matches_loaded_key(target_loaded[0], model_key)
+
+    async def _resolve_active_unsloth_model(
+        self, model: DiscoveredModel
+    ) -> DiscoveredModel:
+        """Align chat model_key with Unsloth Studio's active served model id."""
+        if model.provider != "unsloth":
+            return model
+        try:
+            async with httpx.AsyncClient(
+                base_url=settings.unsloth_base_url,
+                headers=unsloth_headers(),
+                timeout=3.0,
+            ) as client:
+                response = await client.get("/api/inference/status")
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError, OSError):
+            return model
+        if not isinstance(payload, dict):
+            return model
+        candidates: list[str] = []
+        active = payload.get("active_model")
+        if isinstance(active, str) and active.strip():
+            candidates.append(active.strip())
+        for item in payload.get("loaded") or ():
+            if isinstance(item, str) and item.strip():
+                candidates.append(item.strip())
+        for candidate in candidates:
+            if (
+                matches_unsloth_key(candidate, model.model_key)
+                or self._normalize_model_name(candidate)
+                == self._normalize_model_name(model.model_key)
+            ):
+                return model.model_copy(update={"model_key": candidate})
+        return model
 
     def _select_tasks_for_model(
         self,
@@ -422,6 +471,9 @@ class BenchmarkRunner:
                         load_time_ms = await self.lifecycle_manager.load_model(
                             runtime_model.provider, runtime_model.model_key
                         )
+                    runtime_model = await self._resolve_active_unsloth_model(
+                        runtime_model
+                    )
                     await self._emit(
                         run_id,
                         "model_loaded",

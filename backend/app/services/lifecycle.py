@@ -16,11 +16,11 @@ from app.services.discovery import (
     decode_cli_json,
     lmstudio_loaded_keys,
     matches_loaded_key,
+    matches_unsloth_key,
     ollama_loaded_keys,
     run_lms,
     unsloth_headers,
     unsloth_loaded_keys,
-    unsloth_reports_loaded_state,
     validate_model_key,
 )
 
@@ -185,7 +185,14 @@ class ModelLifecycleManager:
     async def _unload_unsloth_once(self, model_key: str) -> None:
         """Ask Unsloth Studio to unload an active model from inference memory."""
         headers = unsloth_headers(self.config)
-        for payload in ({"model_path": model_key}, {"model": model_key}, {}):
+        candidates = [model_key]
+        short = model_key.rsplit("/", 1)[-1]
+        if short and short != model_key:
+            candidates.append(short)
+        payloads: list[dict[str, str]] = [{"model_path": c} for c in candidates]
+        payloads.append({"model": model_key})
+        payloads.append({})
+        for payload in payloads:
             try:
                 await self._request(
                     "POST",
@@ -208,6 +215,92 @@ class ModelLifecycleManager:
                 raise RuntimeError(
                     f"Unsloth Studio failed to unload {model_key}: {exc}"
                 ) from exc
+
+    async def _resolve_unsloth_load_spec(
+        self, model_key: str
+    ) -> tuple[str, str | None]:
+        """Resolve local ref: handle and GGUF quant variant for Unsloth /load."""
+        headers = unsloth_headers(self.config)
+        gguf_variant: str | None = None
+        target_path = model_key
+        if ":" in model_key and "/" not in model_key and not model_key.startswith("ref:"):
+            parts = model_key.rsplit(":", 1)
+            if parts[1].upper().startswith(("Q", "IQ", "F", "BF", "UD-")):
+                gguf_variant = parts[1]
+        try:
+            models_payload = await self._request(
+                "GET",
+                "/v1/models",
+                base_url=self.config.unsloth_base_url,
+                headers=headers,
+                timeout_sec=3.0,
+            )
+            entries = (
+                models_payload.get("data")
+                if isinstance(models_payload, Mapping)
+                else None
+            ) or ()
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                eid = str(entry.get("id") or "")
+                disp = str(entry.get("display_name") or "")
+                if matches_unsloth_key(eid, model_key) or (
+                    disp and matches_unsloth_key(disp, model_key)
+                ):
+                    quant = entry.get("quant")
+                    if isinstance(quant, str) and quant.strip():
+                        gguf_variant = quant.strip()
+                        break
+        except (httpx.HTTPError, ValueError, OSError):
+            pass
+
+        try:
+            local_payload = await self._request(
+                "GET",
+                "/api/hub/local",
+                base_url=self.config.unsloth_base_url,
+                headers=headers,
+                timeout_sec=5.0,
+            )
+            rows = (
+                local_payload.get("models")
+                if isinstance(local_payload, Mapping)
+                else None
+            ) or ()
+            best_load_id: str | None = None
+            best_rank = -1
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    continue
+                if row.get("partial") is True:
+                    continue
+                load_id = str(row.get("load_id") or "").strip()
+                if not load_id:
+                    continue
+                row_keys = [
+                    str(row.get("model_id") or "").strip(),
+                    str(row.get("id") or "").strip(),
+                    str(row.get("display_name") or "").strip(),
+                    load_id,
+                ]
+                if not any(k and matches_unsloth_key(k, model_key) for k in row_keys):
+                    continue
+                caps = row.get("capabilities")
+                can_chat = isinstance(caps, Mapping) and caps.get("can_chat") is True
+                source = str(row.get("source") or "")
+                rank = (4 if can_chat else 0) + (2 if load_id.startswith("ref:") else 0) + (
+                    1 if source in {"lmstudio", "ollama", "custom"} else 0
+                )
+                if rank > best_rank:
+                    best_rank = rank
+                    best_load_id = load_id
+            if best_load_id:
+                target_path = best_load_id
+        except (httpx.HTTPError, ValueError, OSError):
+            pass
+
+        return target_path, gguf_variant
 
     async def _force_unload(self, status: LifecycleStatus) -> None:
         for key in status.loaded_ollama:
@@ -365,16 +458,33 @@ class ModelLifecycleManager:
         elif provider == "unsloth":
             self._unsloth_active = True
             headers = unsloth_headers(self.config)
+            target_path, gguf_variant = await self._resolve_unsloth_load_spec(model_key)
+            load_payload: dict[str, Any] = {
+                "model_path": target_path,
+                "use_saved_settings": True,
+            }
+            if gguf_variant:
+                load_payload["gguf_variant"] = gguf_variant
             loaded_via_chat = False
             try:
-                await self._request(
+                load_response = await self._request(
                     "POST",
                     "/api/inference/load",
-                    {"model_path": model_key},
+                    load_payload,
                     base_url=self.config.unsloth_base_url,
                     headers=headers,
-                    timeout_sec=min(timeout_sec, 60.0),
+                    timeout_sec=min(timeout_sec, 90.0),
                 )
+                if isinstance(load_response, Mapping) and "_deferred_error" in load_response:
+                    deferred = load_response["_deferred_error"]
+                    detail = (
+                        deferred.get("detail")
+                        if isinstance(deferred, Mapping)
+                        else str(deferred)
+                    )
+                    raise RuntimeError(
+                        f"Failed to load Unsloth model {model_key}: {detail}"
+                    )
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code not in (404, 405):
                     raise RuntimeError(
@@ -404,24 +514,15 @@ class ModelLifecycleManager:
                     f"Failed to load Unsloth model {model_key}: {exc}"
                 ) from exc
 
+            if loaded_via_chat:
+                return round((time.perf_counter() - started) * 1000.0, 2)
+
             while True:
-                try:
-                    models_payload = await self._request(
-                        "GET",
-                        "/v1/models",
-                        base_url=self.config.unsloth_base_url,
-                        headers=headers,
-                    )
-                except (httpx.HTTPError, ValueError, OSError):
-                    models_payload = None
-                if models_payload is not None:
-                    if not unsloth_reports_loaded_state(models_payload) and loaded_via_chat:
-                        break
-                    if any(
-                        matches_loaded_key(key, model_key)
-                        for key in unsloth_loaded_keys(models_payload)
-                    ):
-                        break
+                loaded_keys = await self._unsloth_loaded_keys()
+                if loaded_keys and any(
+                    matches_unsloth_key(key, model_key) for key in loaded_keys
+                ):
+                    break
                 if loop.time() >= deadline:
                     raise RuntimeError(
                         f"Unsloth model {model_key} was not loaded within "
@@ -460,7 +561,7 @@ class ModelLifecycleManager:
         elif provider == "unsloth":
             await self._unload_unsloth_once(model_key)
             while any(
-                matches_loaded_key(key, model_key)
+                matches_unsloth_key(key, model_key)
                 for key in (await self._unsloth_loaded_keys() or set())
             ):
                 if loop.time() >= deadline:
