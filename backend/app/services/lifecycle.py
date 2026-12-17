@@ -1,4 +1,4 @@
-"""Strictly sequential model lifecycle management for Ollama and LM Studio."""
+"""Strictly sequential model lifecycle management for Ollama, LM Studio, and Unsloth Studio."""
 
 from __future__ import annotations
 
@@ -320,7 +320,13 @@ class ModelLifecycleManager:
         # the reported status instead of assuming the memory is clean.
         if "lmstudio" in status.unreachable_providers:
             return
-        await run_lms("unload", "--all")
+        try:
+            await run_lms("unload", "--all")
+        except FileNotFoundError:
+            # Missing lms CLI (e.g., Docker or Ollama/Unsloth-only hosts) is
+            # acceptable only when LM Studio reports zero resident models.
+            if status.loaded_lmstudio:
+                raise
 
     async def unload_all(self, timeout_sec: float = 30.0) -> None:
         """Unload every model from both providers and verify memory is freed."""

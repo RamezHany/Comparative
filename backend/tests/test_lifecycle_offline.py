@@ -102,3 +102,38 @@ async def test_unload_all_skips_commands_to_unreachable_lmstudio(
     await manager.unload_all(timeout_sec=1.0)
     assert unloaded == ["llama3:8b"]
     assert lms_calls == []
+
+
+async def test_unload_all_tolerates_missing_lms_when_lmstudio_empty(
+    manager: lifecycle.ModelLifecycleManager, monkeypatch: Any
+) -> None:
+    async def loaded() -> LifecycleStatus:
+        return LifecycleStatus(clean=True)
+
+    async def missing_lms(*_args: str, **_kwargs: Any) -> str:
+        raise FileNotFoundError("lms")
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(manager, "get_loaded_models", loaded)
+    monkeypatch.setattr(lifecycle, "run_lms", missing_lms)
+    monkeypatch.setattr(lifecycle.asyncio, "sleep", fake_sleep)
+
+    await manager.unload_all(timeout_sec=1.0)
+
+
+async def test_unload_all_raises_missing_lms_when_lmstudio_has_loaded_models(
+    manager: lifecycle.ModelLifecycleManager, monkeypatch: Any
+) -> None:
+    async def loaded() -> LifecycleStatus:
+        return LifecycleStatus(loaded_lmstudio=["qwen2.5-7b"], clean=False)
+
+    async def missing_lms(*_args: str, **_kwargs: Any) -> str:
+        raise FileNotFoundError("lms")
+
+    monkeypatch.setattr(manager, "get_loaded_models", loaded)
+    monkeypatch.setattr(lifecycle, "run_lms", missing_lms)
+
+    with pytest.raises(FileNotFoundError):
+        await manager.unload_all(timeout_sec=1.0)

@@ -104,6 +104,8 @@ async def test_unsloth_lifecycle_optional_when_offline_and_unloads_when_active(
     manager = lifecycle.ModelLifecycleManager()
     monkeypatch.setattr(manager, "_ollama_loaded_keys", lambda: _async_val(set()))
     monkeypatch.setattr(manager, "_lmstudio_loaded_keys", lambda: _async_val(set()))
+    monkeypatch.setattr(lifecycle, "run_lms", lambda *_args, **_kwargs: _async_val(""))
+    monkeypatch.setattr(lifecycle.asyncio, "sleep", lambda _sec: _async_val(None))
 
     # Offline Unsloth before ever being observed active should leave clean=True
     monkeypatch.setattr(
