@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelRun,
   getActiveRun,
+  getRunAiReviewText,
+  getRunAiReviewUrl,
   getRunDetail,
   getSuites,
   listRuns,
@@ -198,6 +200,7 @@ export default function LiveMonitorTab({
   } | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [cancelling, setCancelling] = useState(false);
+  const [copiedAiReview, setCopiedAiReview] = useState(false);
   const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
   const [error, setError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
@@ -527,6 +530,34 @@ export default function LiveMonitorTab({
                       ? "FINISHED"
                       : "IDLE"}
               </span>
+              {watchId && terminal ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      void getRunAiReviewText(watchId)
+                        .then(async (text) => {
+                          await navigator.clipboard.writeText(text);
+                          setCopiedAiReview(true);
+                          setTimeout(() => setCopiedAiReview(false), 2500);
+                        })
+                        .catch((err) => {
+                          setError(err instanceof Error ? err.message : "Failed to copy AI review.");
+                        });
+                    }}
+                  >
+                    {copiedAiReview ? "Copied AI Prompt" : "Copy AI Prompt"}
+                  </Button>
+                  <a
+                    href={getRunAiReviewUrl(watchId)}
+                    download
+                    className={`inline-flex items-center justify-center rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/20 ${focusRing}`}
+                  >
+                    AI Review (.md)
+                  </a>
+                </>
+              ) : null}
               <Button
                 variant="danger"
                 size="sm"

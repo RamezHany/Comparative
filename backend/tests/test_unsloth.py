@@ -579,5 +579,164 @@ def test_api_persists_session_name_with_timestamp(monkeypatch: Any) -> None:
         assert data["session_name"].startswith("Gemma Full · ")
 
 
+def test_export_run_ai_review_contains_prompts_timings_telemetry_and_scores(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from app.benchmarks import exporter
+    from app.benchmarks.advisor import build_report
+    from app.schemas import HardwareSnapshot
+
+    run = {
+        "id": "run-ai-review",
+        "created_at": "2026-12-17T18:00:00+02:00",
+        "finished_at": "2026-12-17T18:02:00+02:00",
+        "status": "completed",
+        "mode": "custom",
+        "execution_provider": "unsloth",
+        "session_name": "Gemma Full Unsloth · 2026-12-17 18:00",
+        "summary": {"tasks_total": 2, "tasks_passed": 2, "average_score": 95.0},
+    }
+    task_results = [
+        {
+            "run_id": "run-ai-review",
+            "model_id": "unsloth:lmstudio-community/gemma-4-E4B-it-GGUF",
+            "provider": "unsloth",
+            "model_key": "lmstudio-community/gemma-4-E4B-it-GGUF",
+            "suite_id": "coding_engineering",
+            "task_id": "coding_bug_fix",
+            "task_title": "Fix a sliding-window rate limiter",
+            "category": "coding_bugfix",
+            "status": "passed",
+            "score": 100.0,
+            "max_score": 100.0,
+            "passed": 1,
+            "load_time_ms": 15000.0,
+            "ttft_ms": 1200.0,
+            "duration_ms": 8200.0,
+            "prompt_tokens": 350,
+            "completion_tokens": 180,
+            "total_tokens": 530,
+            "tokens_per_sec": 21.95,
+            "peak_ram_mb": 14000.0,
+            "peak_vram_mb": 4790.0,
+            "avg_cpu_percent": 32.5,
+            "avg_gpu_util_percent": 88.0,
+            "raw_output": "```python\nclass SlidingWindowRateLimiter:\n    pass\n```",
+            "tool_trace_json": "[]",
+            "score_breakdown_json": '{"tests_passed": 100}',
+            "error": None,
+            "created_at": "2026-12-17T18:00:30+02:00",
+        },
+        {
+            "run_id": "run-ai-review",
+            "model_id": "unsloth:lmstudio-community/gemma-4-E4B-it-GGUF",
+            "provider": "unsloth",
+            "model_key": "lmstudio-community/gemma-4-E4B-it-GGUF",
+            "suite_id": "seo_analytics_mcp",
+            "task_id": "seo_mcp_audit",
+            "task_title": "SEO audit and meta-tag optimization",
+            "category": "seo_meta",
+            "status": "passed",
+            "score": 90.0,
+            "max_score": 100.0,
+            "passed": 1,
+            "load_time_ms": 0.0,
+            "ttft_ms": 950.0,
+            "duration_ms": 6000.0,
+            "prompt_tokens": 500,
+            "completion_tokens": 220,
+            "total_tokens": 720,
+            "tokens_per_sec": 36.67,
+            "peak_ram_mb": 14100.0,
+            "peak_vram_mb": 4800.0,
+            "avg_cpu_percent": 40.0,
+            "avg_gpu_util_percent": 91.0,
+            "raw_output": "Title and meta tags updated.",
+            "tool_trace_json": '[{"tool": "seo_get_page_audit", "arguments": {"url": "/pricing"}}]',
+            "score_breakdown_json": '{"tools_called": 50, "summary": 40}',
+            "error": None,
+            "created_at": "2026-12-17T18:00:40+02:00",
+        },
+    ]
+    telemetry = [
+        {
+            "run_id": "run-ai-review",
+            "model_id": "unsloth:lmstudio-community/gemma-4-E4B-it-GGUF",
+            "task_id": "coding_bug_fix",
+            "cpu_percent": 30.0,
+            "ram_used_mb": 13900.0,
+            "vram_used_mb": 4750.0,
+            "gpu_util_percent": 85.0,
+            "gpu_temp_c": 62.0,
+        },
+        {
+            "run_id": "run-ai-review",
+            "model_id": "unsloth:lmstudio-community/gemma-4-E4B-it-GGUF",
+            "task_id": "coding_bug_fix",
+            "cpu_percent": 35.0,
+            "ram_used_mb": 14000.0,
+            "vram_used_mb": 4790.0,
+            "gpu_util_percent": 92.0,
+            "gpu_temp_c": 65.0,
+        },
+    ]
+    hw = HardwareSnapshot(
+        timestamp="2026-12-17T18:00:00+02:00",
+        cpu_percent=25.0,
+        cpu_cores=12,
+        cpu_freq_mhz=2100.0,
+        ram_total_mb=16000.0,
+        ram_used_mb=13000.0,
+        ram_available_mb=3000.0,
+        ram_percent=81.2,
+        gpu_available=True,
+        gpu_backend="nvidia",
+        gpu_name="NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+        vram_total_mb=6144.0,
+        vram_used_mb=4790.0,
+        vram_percent=78.0,
+        gpu_util_percent=91.0,
+        gpu_temp_c=65.0,
+    )
+    report = build_report(task_results)
+    markdown = exporter.export_run_ai_review(
+        run, task_results, report, hardware=hw.model_dump(), telemetry_samples=telemetry
+    )
+    assert "Frontier LLM Audit & Workload Fit Packet" in markdown
+    assert "NVIDIA GeForce RTX 3050 6GB Laptop GPU" in markdown
+    assert "Gemma Full Unsloth · 2026-12-17 18:00" in markdown
+    assert "You are a careful engineer." in markdown
+    assert "You are completing a benchmark task in English." in markdown
+    assert "Inter-task gap before start: 4000 ms" in markdown
+    assert "Prompt Time (TTFT): 1200 ms" in markdown
+    assert "Decode Time: 7000 ms" in markdown
+    assert "Prompt tokens: 350 | Completion tokens: 180 | Total tokens: 530" in markdown
+    assert "GPU Temp: 62–65 C" in markdown
+    assert "seo_get_page_audit" in markdown
+    assert "class SlidingWindowRateLimiter:" in markdown
+
+    async def fake_get_run(run_id: str) -> dict[str, Any] | None:
+        return run if run_id == "run-ai-review" else None
+
+    async def fake_get_results(run_id: str) -> list[dict[str, Any]]:
+        return task_results if run_id == "run-ai-review" else []
+
+    async def fake_get_telemetry(run_id: str, **_kwargs: Any) -> list[dict[str, Any]]:
+        return telemetry
+
+    monkeypatch.setattr(routes.benchmark_runner, "get_run", fake_get_run)
+    monkeypatch.setattr(routes.benchmark_runner, "get_task_results", fake_get_results)
+    monkeypatch.setattr(routes.db, "get_run_telemetry", fake_get_telemetry)
+    monkeypatch.setattr(routes, "get_hardware_snapshot", lambda: hw)
+
+    with TestClient(app_main.app) as client:
+        resp = client.get("/api/benchmarks/runs/run-ai-review/export-ai-review")
+        assert resp.status_code == 200
+        assert "text/markdown" in resp.headers["content-type"]
+        assert "ai-review-run-run-ai-review.md" in resp.headers["content-disposition"]
+        assert "NVIDIA GeForce RTX 3050 6GB Laptop GPU" in resp.text
+
+
 async def _async_val(value: Any) -> Any:
     return value

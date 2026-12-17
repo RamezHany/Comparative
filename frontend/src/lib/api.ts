@@ -229,6 +229,21 @@ export function getLeaderboardCsvUrl(): string {
   return `${configuredBase}/api/benchmarks/leaderboard/export.csv`;
 }
 
+export function getRunAiReviewUrl(runId: string): string {
+  return `${configuredBase}/api/benchmarks/runs/${encodeURIComponent(runId)}/export-ai-review`;
+}
+
+export async function getRunAiReviewText(runId: string): Promise<string> {
+  const response = await fetch(getRunAiReviewUrl(runId), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Unable to export AI review (${response.status})`);
+  }
+  return response.text();
+}
+
 export function getAuthMe(): Promise<AuthStatus> {
   return requestJson<AuthStatus>("/api/auth/me");
 }

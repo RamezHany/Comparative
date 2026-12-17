@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getLeaderboard,
   getLeaderboardCsvUrl,
+  getRunAiReviewText,
+  getRunAiReviewUrl,
   getRunCsvUrl,
   getRunDetail,
   listRuns,
@@ -16,6 +18,7 @@ import type {
   ModelProfile,
 } from "../lib/types";
 import {
+  Button,
   Card,
   CardHeader,
   EmptyState,
@@ -57,6 +60,7 @@ export default function ComparisonTab({
   const [report, setReport] = useState<LeaderboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copying" | "copied">("idle");
 
   useEffect(() => {
     void listRuns()
@@ -90,6 +94,21 @@ export default function ComparisonTab({
   }, [scope, runId, refreshToken]);
 
   const csvUrl = scope === "run" && runId ? getRunCsvUrl(runId) : getLeaderboardCsvUrl();
+  const aiReviewRunId = scope === "run" && runId ? runId : (runs[0]?.id ?? null);
+
+  const handleCopyAiReview = async () => {
+    if (!aiReviewRunId) return;
+    setCopyState("copying");
+    try {
+      const text = await getRunAiReviewText(aiReviewRunId);
+      await navigator.clipboard.writeText(text);
+      setCopyState("copied");
+      setTimeout(() => setCopyState("idle"), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to copy AI review prompt.");
+      setCopyState("idle");
+    }
+  };
 
   const columnStats = useMemo(() => {
     const profiles = report?.profiles ?? [];
@@ -142,13 +161,36 @@ export default function ComparisonTab({
           title="Comparison Scope"
           subtitle="The global leaderboard uses the latest result per model and task; a run scope uses only that run's results."
           action={
-            <a
-              href={csvUrl}
-              download
-              className={`inline-flex items-center justify-center gap-2 rounded-md border border-line bg-elevated px-3.5 py-2 text-sm text-ink transition-colors hover:border-accent/60 hover:bg-[#1b2942] ${focusRing}`}
-            >
-              Export CSV
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {aiReviewRunId ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    busy={copyState === "copying"}
+                    onClick={() => void handleCopyAiReview()}
+                    title="Copy a complete AI prompt packet (prompts, tool traces, outputs, scores, timings & hardware telemetry) for Gemini or another frontier LLM to audit."
+                  >
+                    {copyState === "copied" ? "Copied AI Prompt" : "Copy AI Prompt"}
+                  </Button>
+                  <a
+                    href={getRunAiReviewUrl(aiReviewRunId)}
+                    download
+                    className={`inline-flex items-center justify-center gap-2 rounded-md border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:bg-accent/20 ${focusRing}`}
+                    title="Download the AI Verification & Recommendation Packet (.md)"
+                  >
+                    AI Review (.md)
+                  </a>
+                </>
+              ) : null}
+              <a
+                href={csvUrl}
+                download
+                className={`inline-flex items-center justify-center gap-2 rounded-md border border-line bg-elevated px-3 py-1.5 text-xs text-ink transition-colors hover:border-accent/60 hover:bg-[#1b2942] ${focusRing}`}
+              >
+                Export CSV
+              </a>
+            </div>
           }
         />
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  getRunAiReviewText,
+  getRunAiReviewUrl,
   getRunCsvUrl,
   getRunDetail,
   listRuns,
@@ -52,7 +54,19 @@ export default function HistoryTab({
   const [task, setTask] = useState<TaskResultRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const selectionRequest = useRef(0);
+
+  const handleCopyAiReview = async (runId: string) => {
+    try {
+      const text = await getRunAiReviewText(runId);
+      await navigator.clipboard.writeText(text);
+      setCopiedId(runId);
+      setTimeout(() => setCopiedId((prev) => (prev === runId ? null : prev)), 2500);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to copy AI review prompt.");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -189,13 +203,23 @@ export default function HistoryTab({
                       <td className="px-3 py-2 font-mono tabular-nums text-ink">{num(stats.average, 2)}</td>
                       <td className="px-3 py-2 font-mono tabular-nums text-ink">{percent(stats.passRate)}</td>
                       <td className="px-3 py-2">
-                        <a
-                          href={getRunCsvUrl(run.id)}
-                          download
-                          className={`text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent ${focusRing}`}
-                        >
-                          CSV
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={getRunCsvUrl(run.id)}
+                            download
+                            className={`text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent ${focusRing}`}
+                          >
+                            CSV
+                          </a>
+                          <a
+                            href={getRunAiReviewUrl(run.id)}
+                            download
+                            className={`text-warning underline decoration-warning/40 underline-offset-2 hover:decoration-warning ${focusRing}`}
+                            title="Download Frontier LLM Audit & Workload Fit Prompt (.md)"
+                          >
+                            AI Review
+                          </a>
+                        </div>
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap gap-1.5">
@@ -227,6 +251,20 @@ export default function HistoryTab({
                 <div className="flex flex-wrap items-center gap-2">
                   <Pill tone="neutral">{detail.status}</Pill>
                   <span className="font-mono text-[10px] text-muted">{detail.id}</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleCopyAiReview(detail.id)}
+                  >
+                    {copiedId === detail.id ? "Copied AI Prompt" : "Copy AI Prompt"}
+                  </Button>
+                  <a
+                    href={getRunAiReviewUrl(detail.id)}
+                    download
+                    className={`inline-flex items-center justify-center rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/20 ${focusRing}`}
+                  >
+                    AI Review (.md)
+                  </a>
                   <Button size="sm" onClick={() => onViewReport(detail.id)}>View Report</Button>
                 </div>
               ) : null

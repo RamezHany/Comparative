@@ -12,7 +12,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app.benchmarks.advisor import build_report, load_latest_results
-from app.benchmarks.exporter import export_leaderboard_csv, export_run_csv
+from app.benchmarks.exporter import (
+    export_leaderboard_csv,
+    export_run_ai_review,
+    export_run_csv,
+)
 from app.benchmarks.runner import RunConflictError, benchmark_runner
 from app.benchmarks.suites import suite_summaries
 from app.config import settings
@@ -431,6 +435,37 @@ async def export_benchmark_run_csv(run_id: str) -> PlainTextResponse:
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="benchmark-run-{run_id}.csv"'
+        },
+    )
+
+
+@router.get(
+    "/benchmarks/runs/{run_id}/export-ai-review",
+    response_class=PlainTextResponse,
+    dependencies=[Depends(require_auth)],
+)
+async def export_benchmark_run_ai_review(run_id: str) -> PlainTextResponse:
+    """Export one run as a full frontier-LLM verification & recommendation prompt."""
+    run_row = await benchmark_runner.get_run(run_id)
+    if run_row is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    run_summary = BenchmarkRunSummary.from_row(run_row).model_dump()
+    results = await benchmark_runner.get_task_results(run_id)
+    telemetry_samples = await db.get_run_telemetry(run_id)
+    hardware = await asyncio.to_thread(lambda: get_hardware_snapshot().model_dump())
+    report = build_report(results)
+    content = export_run_ai_review(
+        run_summary,
+        results,
+        report,
+        hardware=hardware,
+        telemetry_samples=telemetry_samples,
+    )
+    return PlainTextResponse(
+        content,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="ai-review-run-{run_id}.md"'
         },
     )
 
