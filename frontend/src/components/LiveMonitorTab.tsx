@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelRun,
+  getActiveRun,
   getRunDetail,
   getSuites,
   listRuns,
@@ -282,10 +283,10 @@ export default function LiveMonitorTab({
       closeStream = subscribeRunStream(
         runId,
         (event) => {
+        setConnection(TERMINAL_EVENTS.has(event.event) ? "idle" : "live");
         if (seenEvents.current.has(eventKey(event))) return;
         seenEvents.current.add(eventKey(event));
 
-        setConnection(TERMINAL_EVENTS.has(event.event) ? "idle" : "live");
         setEvents((previous) => [...previous, event]);
         switch (event.event) {
           case "model_loading":
@@ -363,6 +364,23 @@ export default function LiveMonitorTab({
             setCancelling(false);
             setConnection("idle");
             refreshRuns();
+            void getRunDetail(runId)
+              .then((detail) => {
+                if (detail.task_results.length > 0) {
+                  setTaskCards((previous) => {
+                    const next = [...previous];
+                    detail.task_results.forEach((row, index) => {
+                      const key = taskKey(row.model_id, row.task_id);
+                      if (!seenTasks.current.has(key)) {
+                        seenTasks.current.add(key);
+                        next.push(taskCardFromRow(row, index));
+                      }
+                    });
+                    return next;
+                  });
+                }
+              })
+              .catch(() => {});
             closeStream?.();
             break;
         }
@@ -392,9 +410,36 @@ export default function LiveMonitorTab({
       setElapsedSec((previous) => previous + 1);
     }, 1000);
     const poller = setInterval(() => {
-      void getRunDetail(watchId)
-        .then((detail) => {
+      void Promise.all([
+        getRunDetail(watchId).catch(() => null),
+        getActiveRun().catch(() => null),
+      ])
+        .then(([detail, active]) => {
+          if (active?.active && active.run?.id === watchId && active.events.length > 0) {
+            for (const ev of active.events) {
+              const key = eventKey(ev);
+              if (!seenEvents.current.has(key)) {
+                seenEvents.current.add(key);
+                setEvents((prev) => [...prev, ev]);
+              }
+            }
+            const state = hydrateFromEvents(active.events);
+            setPhaseIndex((prev) => (state.phase > prev ? state.phase : prev));
+            if (state.model) setCurrentModel(state.model);
+            const last = active.events[active.events.length - 1];
+            if (last?.event === "task_started" && last.data.task_id) {
+              setCurrentTask({
+                id: last.data.task_id,
+                title: last.data.title ?? last.data.task_id,
+                modelId: last.data.model_id ?? "",
+              });
+            } else if (last?.event === "task_completed") {
+              setCurrentTask(null);
+            }
+          }
+          if (!detail) return;
           if (detail.task_results.length > 0) {
+            setPhaseIndex((prev) => (prev < 2 ? 2 : prev));
             setTaskCards((previous) => {
               const next = [...previous];
               detail.task_results.forEach((row, index) => {

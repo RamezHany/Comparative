@@ -51,7 +51,7 @@ export function CardHeader({
           <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p>
         ) : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="max-w-full min-w-0 sm:shrink-0">{action}</div> : null}
     </header>
   );
 }

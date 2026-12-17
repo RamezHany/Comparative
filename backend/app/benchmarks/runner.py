@@ -428,9 +428,22 @@ class BenchmarkRunner:
                     self._subscribers.pop(run_id, None)
 
     async def event_stream(self, run_id: str) -> AsyncIterator[str]:
-        """Serialize benchmark events as Server-Sent Events."""
-        async for event in self.subscribe(run_id):
-            yield event.to_sse()
+        """Serialize benchmark events as Server-Sent Events with keepalives."""
+        stream = aiter(self.subscribe(run_id))
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(anext(stream), timeout=8.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                except StopAsyncIteration:
+                    return
+                yield event.to_sse()
+        finally:
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                await aclose()
 
     async def _execute(
         self,
