@@ -24,7 +24,7 @@ from app.schemas import (
     DiscoveredModel,
     LeaderboardResponse,
 )
-from app.services.discovery import discover_all_models
+from app.services.discovery import discover_all_models, matches_loaded_key
 from app.services.hardware import HardwareSampler
 from app.services.inference import InferenceClient, InferenceResult
 from app.services.errors import safe_message
@@ -200,8 +200,8 @@ class BenchmarkRunner:
     @staticmethod
     def _normalize_model_name(name: str) -> str:
         cleaned = name.strip().lower().split("@", 1)[0].rsplit("/", 1)[-1]
-        cleaned = re.sub(r":latest$", "", cleaned)
-        cleaned = re.sub(r"-gguf$", "", cleaned)
+        cleaned = re.sub(r":(?:latest|(?:ud-)?(?:i?q\d[^\s]*|f16|bf16))$", "", cleaned)
+        cleaned = re.sub(r"(?:-it)?-gguf$", "", cleaned)
         return re.sub(r"[:/_]+", "-", cleaned)
 
     def _resolve_runtime_model(
@@ -231,8 +231,13 @@ class BenchmarkRunner:
                 (
                     candidate.model_key
                     for candidate in unsloth_models
-                    if self._normalize_model_name(candidate.model_key) == target_norm
-                    or self._normalize_model_name(candidate.display_name) == target_norm
+                    if (
+                        self._normalize_model_name(candidate.model_key) == target_norm
+                        or self._normalize_model_name(candidate.display_name) == target_norm
+                        or self._normalize_model_name(candidate.model_key).endswith(
+                            f"-{target_norm}"
+                        )
+                    )
                 ),
                 None,
             )
@@ -257,6 +262,26 @@ class BenchmarkRunner:
 
     def _cancelled(self, run_id: str) -> bool:
         return run_id in self._cancel_requested
+
+    async def _is_sole_loaded_model(self, provider: str, model_key: str) -> bool:
+        """True when only the requested model is resident across all providers."""
+        getter = getattr(self.lifecycle_manager, "get_loaded_models", None)
+        if getter is None:
+            return False
+        status = await getter()
+        if provider in getattr(status, "unreachable_providers", ()):
+            return False
+        provider_lists = {
+            "ollama": getattr(status, "loaded_ollama", ()),
+            "lmstudio": getattr(status, "loaded_lmstudio", ()),
+            "unsloth": getattr(status, "loaded_unsloth", ()),
+        }
+        if any(items for name, items in provider_lists.items() if name != provider):
+            return False
+        target_loaded = list(provider_lists.get(provider, ()))
+        return len(target_loaded) == 1 and matches_loaded_key(
+            target_loaded[0], model_key
+        )
 
     def _select_tasks_for_model(
         self,
@@ -389,9 +414,14 @@ class BenchmarkRunner:
                     },
                 )
                 try:
-                    load_time_ms = await self.lifecycle_manager.load_model(
+                    if await self._is_sole_loaded_model(
                         runtime_model.provider, runtime_model.model_key
-                    )
+                    ):
+                        load_time_ms = 0.0
+                    else:
+                        load_time_ms = await self.lifecycle_manager.load_model(
+                            runtime_model.provider, runtime_model.model_key
+                        )
                     await self._emit(
                         run_id,
                         "model_loaded",

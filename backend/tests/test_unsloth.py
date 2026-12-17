@@ -359,5 +359,104 @@ def test_api_accepts_execution_provider(monkeypatch: Any) -> None:
         assert captured["execution_provider"] == "unsloth"
 
 
+@pytest.mark.asyncio
+async def test_unsloth_gguf_display_quant_key_and_reuse_loaded(
+    tmp_path: Path,
+) -> None:
+    parsed = discovery.parse_unsloth_models(
+        {
+            "data": [
+                {
+                    "id": "lmstudio-community/gemma-4-E4B-it-GGUF",
+                    "display_name": "gemma-4-E4B-it-GGUF",
+                    "quant": "Q4_K_M",
+                    "loaded": True,
+                }
+            ]
+        }
+    )
+    assert len(parsed) == 1
+    assert parsed[0].model_key == "gemma-4-E4B-it-GGUF:Q4_K_M"
+
+    lm_model = DiscoveredModel(
+        id="lmstudio:google/gemma-4-e4b",
+        provider="lmstudio",
+        model_key="google/gemma-4-e4b",
+        display_name="Gemma 4 E4B",
+        model_type="llm",
+    )
+    resolved = BenchmarkRunner()._resolve_runtime_model(lm_model, "unsloth", parsed)
+    assert resolved.provider == "unsloth"
+    assert resolved.model_key == "gemma-4-E4B-it-GGUF:Q4_K_M"
+
+    db = Database(tmp_path / "reuse.db")
+    await db.init_db()
+
+    async def fake_discover_all() -> tuple[list[DiscoveredModel], dict[str, ProviderStatus]]:
+        return (
+            parsed,
+            {
+                "ollama": ProviderStatus(reachable=False, model_count=0, source="api"),
+                "lmstudio": ProviderStatus(reachable=False, model_count=0, source="cli"),
+                "unsloth": ProviderStatus(
+                    reachable=True, model_count=1, source="http://localhost:8888"
+                ),
+            },
+        )
+
+    load_called = False
+
+    class AlreadyLoadedLifecycle:
+        async def get_loaded_models(self) -> LifecycleStatus:
+            return LifecycleStatus(
+                loaded_ollama=[],
+                loaded_lmstudio=[],
+                loaded_unsloth=["gemma-4-E4B-it-GGUF:Q4_K_M"],
+                clean=False,
+            )
+
+        async def load_model(self, _provider: str, _model_key: str) -> float:
+            nonlocal load_called
+            load_called = True
+            return 100.0
+
+        async def unload_all(self) -> None:
+            return None
+
+    class FakeInference:
+        async def stream(
+            self,
+            _model: DiscoveredModel,
+            _messages: Any,
+            _tools: Any = None,
+            *,
+            timeout_sec: float = 300.0,
+        ) -> InferenceResult:
+            return InferenceResult(
+                text="ok",
+                prompt_tokens=5,
+                completion_tokens=1,
+                ttft_ms=5.0,
+                duration_ms=10.0,
+                tokens_per_sec=20.0,
+            )
+
+    runner = BenchmarkRunner(
+        database=db,
+        lifecycle=AlreadyLoadedLifecycle(),  # type: ignore[arg-type]
+        inference=FakeInference(),  # type: ignore[arg-type]
+        discover=fake_discover_all,
+    )
+    summary = await runner.start_run(
+        mode="custom",
+        model_ids=[parsed[0].id],
+        suite_ids=["coding_engineering"],
+        task_ids=["coding_bug_fix"],
+    )
+    assert runner._active_task is not None
+    await runner._active_task
+    assert load_called is False
+
+
 async def _async_val(value: Any) -> Any:
     return value

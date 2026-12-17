@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import time
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -87,17 +88,40 @@ class ModelLifecycleManager:
 
     async def _unsloth_loaded_keys(self) -> set[str] | None:
         """Return resident Unsloth keys, or None when Unsloth is unreachable."""
+        headers = unsloth_headers(self.config)
+        keys: set[str] | None = None
         try:
             payload = await self._request(
                 "GET",
                 "/v1/models",
                 base_url=self.config.unsloth_base_url,
-                headers=unsloth_headers(self.config),
+                headers=headers,
             )
             self._unsloth_active = True
-            return unsloth_loaded_keys(payload)
+            keys = unsloth_loaded_keys(payload)
         except (httpx.HTTPError, ValueError, OSError):
-            return None
+            pass
+        try:
+            status_payload = await self._request(
+                "GET",
+                "/api/inference/status",
+                base_url=self.config.unsloth_base_url,
+                headers=headers,
+                timeout_sec=3.0,
+            )
+            if isinstance(status_payload, Mapping):
+                self._unsloth_active = True
+                if keys is None:
+                    keys = set()
+                for item in status_payload.get("loaded") or ():
+                    if isinstance(item, str) and item.strip():
+                        keys.add(item.strip())
+                active = status_payload.get("active_model")
+                if isinstance(active, str) and active.strip():
+                    keys.add(active.strip())
+        except (httpx.HTTPError, ValueError, OSError):
+            pass
+        return keys
 
     async def get_loaded_models(self) -> LifecycleStatus:
         """Report which models are resident; unknown provider state is not clean."""

@@ -174,6 +174,12 @@ def unsloth_headers(config: Settings | None = None) -> dict[str, str]:
 
 
 def _unsloth_model_key(entry: Mapping[str, Any]) -> str:
+    raw_id = _text(entry.get("id"))
+    display_name = _text(entry.get("display_name")) or _text(entry.get("displayName"))
+    quant = _text(entry.get("quant")) or _text(entry.get("quantization"))
+    if display_name and quant and ":" not in display_name and (not raw_id or ":" not in raw_id):
+        if quant.lower() not in display_name.lower():
+            return f"{display_name}:{quant}"
     for name in ("id", "model_path", "modelPath", "modelKey", "model_key", "name"):
         key = _text(entry.get(name))
         if key:
