@@ -10,6 +10,7 @@
  * double-submit CSRF token read from the non-HttpOnly CSRF cookie.
  */
 
+import { TERMINAL_EVENTS } from "./constants";
 import type {
   ActiveRunResponse,
   AuthStatus,
@@ -50,7 +51,7 @@ if (
   );
 }
 
-export const BENCHMARK_EVENT_NAMES: BenchmarkEventName[] = [
+const BENCHMARK_EVENT_NAMES: readonly BenchmarkEventName[] = [
   "model_loading",
   "model_loaded",
   "task_started",
@@ -67,13 +68,28 @@ const CSRF_COOKIE_NAME = "bench_csrf";
 const AUTH_EXPIRED_EVENT = "bench:auth-expired";
 const AUTH_PATH_PREFIX = "/api/auth/";
 
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
+function stripNulls(raw: unknown): unknown {
+  if (raw === null) return undefined;
+  if (Array.isArray(raw)) return raw.map(stripNulls);
+  if (typeof raw === "object") {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(raw)) {
+      if (entry !== null) {
+        cleaned[key] = stripNulls(entry);
+      }
+    }
+    return cleaned;
+  }
+  return raw;
+}
+
+function readCookie(name: string): string | undefined {
+  if (typeof document === "undefined") return undefined;
   for (const part of document.cookie.split(";")) {
     const [key, ...rest] = part.trim().split("=");
     if (key === name) return decodeURIComponent(rest.join("="));
   }
-  return null;
+  return undefined;
 }
 
 /** Listen for a 401 from a protected endpoint so the UI can show the login gate. */
@@ -136,7 +152,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   try {
-    return (await response.json()) as T;
+    return stripNulls(await response.json()) as T;
   } catch {
     throw new ApiError("The backend returned a malformed response.", response.status);
   }
@@ -299,21 +315,20 @@ export function subscribeRunStream(
     { withCredentials: Boolean(configuredBase) },
   );
   let closed = false;
-  const terminalNames = new Set<BenchmarkEventName>([
-    "run_completed",
-    "run_failed",
-    "run_cancelled",
-  ]);
 
   for (const name of BENCHMARK_EVENT_NAMES) {
     source.addEventListener(name, (message) => {
+      if (!(message instanceof MessageEvent) || typeof message.data !== "string") {
+        return;
+      }
       try {
-        const raw = JSON.parse((message as MessageEvent).data) as Record<
-          string,
-          unknown
-        >;
+        const parsed = stripNulls(JSON.parse(message.data));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return;
+        }
+        const raw = parsed as Record<string, unknown>;
         const nestedData =
-          raw.data && typeof raw.data === "object"
+          raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
             ? (raw.data as BenchmarkEvent["data"])
             : (raw as BenchmarkEvent["data"]);
         const normalized: BenchmarkEvent = {
@@ -325,7 +340,7 @@ export function subscribeRunStream(
               : new Date().toISOString(),
           data: nestedData,
         };
-        if (terminalNames.has(name)) {
+        if (TERMINAL_EVENTS.has(name)) {
           closed = true;
           source.close();
         }

@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from app.db import Database
+
 CATEGORY_GROUPS: dict[str, tuple[str, ...]] = {
     "best_seo_analytics_mcp": ("seo_mcp", "analytics_mcp", "content_seo"),
     "best_coding_bugfix": ("coding_bugfix",),
@@ -62,7 +64,7 @@ def _round(value: float, digits: int = 2) -> float:
 
 
 async def load_latest_results(
-    database: Any, limit_runs: int = 50
+    database: Database, limit_runs: int = 50
 ) -> list[dict[str, Any]]:
     """Return the newest result for each (model, task) pair across recent runs."""
     seen: set[tuple[str, str]] = set()
@@ -115,7 +117,11 @@ def build_report(
             if value >= 75.0 and value >= overall - 2.0
         ][:3]
         if not strengths:
-            strengths = sorted(category_scores, key=category_scores.get, reverse=True)[:1]
+            strengths = sorted(
+                category_scores,
+                key=lambda name: category_scores[name],
+                reverse=True,
+            )[:1]
         weaknesses = [
             category
             for category, value in sorted(category_scores.items())

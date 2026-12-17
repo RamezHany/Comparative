@@ -76,25 +76,25 @@ export default function ModelFinderTab({
   onModelsChanged,
   refreshToken,
 }: ModelFinderTabProps) {
-  const [fitData, setFitData] = useState<InstalledFitResponse | null>(null);
+  const [fitData, setFitData] = useState<InstalledFitResponse | undefined>();
   const [fitLoading, setFitLoading] = useState(false);
-  const [fitError, setFitError] = useState<string | null>(null);
+  const [fitError, setFitError] = useState<string | undefined>();
   const [searchQuery, setSearchQuery] = useState("");
   const [useCase, setUseCase] = useState<UseCaseValue>("all");
-  const [searchData, setSearchData] = useState<FinderSearchResponse | null>(null);
+  const [searchData, setSearchData] = useState<FinderSearchResponse | undefined>();
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | undefined>();
   const [benchmarkBusy, setBenchmarkBusy] = useState(false);
   const [jobs, setJobs] = useState<Record<string, FinderInstallJob>>({});
-  const [copiedRepo, setCopiedRepo] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedRepo, setCopiedRepo] = useState<string | undefined>();
+  const [actionNotice, setActionNotice] = useState<string | undefined>();
+  const [actionError, setActionError] = useState<string | undefined>();
 
   const loadFit = useCallback(async () => {
     setFitLoading(true);
     try {
       setFitData(await getInstalledFit());
-      setFitError(null);
+      setFitError(undefined);
     } catch (error) {
       setFitError(errorMessage(error));
     } finally {
@@ -106,7 +106,7 @@ export default function ModelFinderTab({
     setSearchLoading(true);
     try {
       setSearchData(await searchModels(query.trim(), selected));
-      setSearchError(null);
+      setSearchError(undefined);
     } catch (error) {
       setSearchError(errorMessage(error));
     } finally {
@@ -216,8 +216,8 @@ export default function ModelFinderTab({
   const benchmarkTopFits = async () => {
     if (topFits.length === 0) return;
     setBenchmarkBusy(true);
-    setActionError(null);
-    setActionNotice(null);
+    setActionError(undefined);
+    setActionNotice(undefined);
     try {
       const created = await startBenchmarkRun({
         mode: "custom",
@@ -236,8 +236,8 @@ export default function ModelFinderTab({
   };
 
   const installModel = async (target: string) => {
-    setActionError(null);
-    setActionNotice(null);
+    setActionError(undefined);
+    setActionNotice(undefined);
     try {
       const job = await startModelInstall({ provider: "lmstudio", target });
       setJobs((previous) => ({ ...previous, [job.job_id]: job }));
@@ -250,7 +250,7 @@ export default function ModelFinderTab({
   };
 
   const copyCommand = async (repoId: string, command: string) => {
-    setActionError(null);
+    setActionError(undefined);
     try {
       await navigator.clipboard.writeText(command);
       setCopiedRepo(repoId);
@@ -524,7 +524,7 @@ export default function ModelFinderTab({
                       Quant <span className="font-mono">{result.recommended_quant ?? "–"}</span>
                     </Pill>
                     <Pill tone="neutral">
-                      {result.estimated_size_gb !== null
+                      {result.estimated_size_gb !== undefined
                         ? `${num(result.estimated_size_gb, 1)} GB estimated`
                         : "Size unknown"}
                     </Pill>

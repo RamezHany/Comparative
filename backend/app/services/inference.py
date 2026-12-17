@@ -259,7 +259,7 @@ class InferenceClient:
             return await self._system_one_native(model, state, questions, timeout_sec)
         try:
             return await self._system_one_chat(model, state, questions, timeout_sec)
-        except Exception as exc:
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             if model.provider == "ollama" and _is_chat_unsupported_error(exc):
                 return await self._system_one_native(
                     model, state, questions, timeout_sec

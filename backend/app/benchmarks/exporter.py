@@ -11,18 +11,10 @@ from datetime import datetime
 from typing import Any
 
 from app.benchmarks.advisor import winner_for
-from app.benchmarks.suites import get_task
-
-_SYSTEM_STANDARD_PROMPT = (
-    "You are a careful engineer. Follow the task exactly, "
-    "answer in English, and preserve all required formatting."
-)
-_SYSTEM_TOOL_PROMPT = (
-    "You are completing a benchmark task in English. Use the supplied "
-    "tools with valid JSON arguments, ground every figure in tool "
-    "results, and recover from tool errors by reading their hints. "
-    "When all required information is available, stop calling tools "
-    "and give a complete final answer."
+from app.benchmarks.suites import (
+    SYSTEM_STANDARD_PROMPT,
+    SYSTEM_TOOL_PROMPT,
+    get_task,
 )
 
 RUN_HEADER = (
@@ -295,12 +287,9 @@ def task_prompts(task_id: str) -> tuple[str, str]:
             "System 1 Decision Endpoint (/v1/systemone) or Structured JSON Fallback",
             _pretty_json(task.system1_payload),
         )
-    sys_prompt = _SYSTEM_TOOL_PROMPT if task.uses_tools else _SYSTEM_STANDARD_PROMPT
+    sys_prompt = SYSTEM_TOOL_PROMPT if task.uses_tools else SYSTEM_STANDARD_PROMPT
     user_prompt = task.prompt + (f"\n\nFIXTURE:\n{task.fixture}" if task.fixture else "")
     return sys_prompt, user_prompt
-
-
-_task_prompts = task_prompts
 
 
 def enrich_task_prompts(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

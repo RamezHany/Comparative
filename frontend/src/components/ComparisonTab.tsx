@@ -30,8 +30,8 @@ import {
 } from "./ui";
 
 interface ComparisonTabProps {
-  initialRunId: string | null;
-  onScopeChange: (runId: string | null) => void;
+  initialRunId?: string;
+  onScopeChange: (runId?: string) => void;
   refreshToken: number;
 }
 
@@ -40,8 +40,8 @@ type Scope = "global" | "run";
 const SYSTEM1_CATEGORY_KEYS = new Set(["system1_noul", "system1_choice", "system1_score"]);
 const FIRST_SYSTEM1_KEY = "system1_noul";
 
-function winnerValue(value: number | null, unit: string): string {
-  if (value === null || !Number.isFinite(value)) return "–";
+function winnerValue(value: number | undefined, unit: string): string {
+  if (value === undefined || !Number.isFinite(value)) return "–";
   return unit === "score"
     ? `${num(value, 1)} / 100`
     : unit === "speed"
@@ -55,10 +55,10 @@ export default function ComparisonTab({
   refreshToken,
 }: ComparisonTabProps) {
   const [scope, setScope] = useState<Scope>(initialRunId ? "run" : "global");
-  const [runId, setRunId] = useState<string | null>(initialRunId);
+  const [runId, setRunId] = useState<string | undefined>(initialRunId);
   const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
-  const [report, setReport] = useState<LeaderboardResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<LeaderboardResponse | undefined>();
+  const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied">("idle");
 
@@ -72,7 +72,7 @@ export default function ComparisonTab({
     let cancelled = false;
     void Promise.resolve().then(async () => {
       setLoading(true);
-      setError(null);
+      setError(undefined);
       try {
         const result =
           scope === "run" && runId
@@ -81,7 +81,7 @@ export default function ComparisonTab({
         if (!cancelled) setReport(result);
       } catch (err: unknown) {
         if (!cancelled) {
-          setReport(null);
+          setReport(undefined);
           setError(err instanceof Error ? err.message : "Unable to load the report.");
         }
       } finally {
@@ -94,7 +94,7 @@ export default function ComparisonTab({
   }, [scope, runId, refreshToken]);
 
   const csvUrl = scope === "run" && runId ? getRunCsvUrl(runId) : getLeaderboardCsvUrl();
-  const aiReviewRunId = scope === "run" && runId ? runId : (runs[0]?.id ?? null);
+  const aiReviewRunId = scope === "run" && runId ? runId : runs[0]?.id;
 
   const handleCopyAiReview = async () => {
     if (!aiReviewRunId) return;
@@ -112,23 +112,26 @@ export default function ComparisonTab({
 
   const columnStats = useMemo(() => {
     const profiles = report?.profiles ?? [];
-    const stats: Record<string, number> = {};
+    const categories: Record<string, number> = {};
     const numbers = (values: unknown[]) =>
       values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     for (const key of CATEGORY_KEYS) {
       const measured = numbers(profiles.map((profile) => profile.category_scores[key]));
-      stats[key] = measured.length ? Math.max(...measured) : 0;
+      categories[key] = measured.length ? Math.max(...measured) : 0;
     }
-    stats.speed = Math.max(0, ...numbers(profiles.map((profile) => profile.avg_tokens_per_sec)));
+    const speed = Math.max(0, ...numbers(profiles.map((profile) => profile.avg_tokens_per_sec)));
     const latencies = numbers(profiles.map((profile) => profile.avg_ttft_ms)).filter((v) => v > 0);
     const memories = numbers(profiles.map((profile) => profile.peak_vram_mb)).filter((v) => v > 0);
     // Inverted metrics scale against the smallest positive value, so the best
     // (fastest / smallest) result renders as a full bar.
-    stats.latencyMax = Math.max(0, ...latencies);
-    stats.latencyMin = latencies.length ? Math.min(...latencies) : 0;
-    stats.memoryMax = Math.max(0, ...memories);
-    stats.memoryMin = memories.length ? Math.min(...memories) : 0;
-    return stats;
+    return {
+      categories,
+      speed,
+      latencyMax: Math.max(0, ...latencies),
+      latencyMin: latencies.length ? Math.min(...latencies) : 0,
+      memoryMax: Math.max(0, ...memories),
+      memoryMin: memories.length ? Math.min(...memories) : 0,
+    };
   }, [report]);
 
   const winnersByModel = useMemo(() => {
@@ -144,14 +147,15 @@ export default function ComparisonTab({
 
   const setGlobal = () => {
     setScope("global");
-    setRunId(null);
-    onScopeChange(null);
+    setRunId(undefined);
+    onScopeChange(undefined);
   };
 
   const chooseRun = (value: string) => {
     setScope("run");
-    setRunId(value || null);
-    onScopeChange(value || null);
+    const selected = value || undefined;
+    setRunId(selected);
+    onScopeChange(selected);
   };
 
   return (
@@ -267,11 +271,11 @@ export default function ComparisonTab({
                     <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">
                       {card.title}
                     </p>
-                    <p className="mt-2 truncate text-sm font-semibold text-ink" title={winner?.display_name ?? undefined}>
+                    <p className="mt-2 truncate text-sm font-semibold text-ink" title={winner?.display_name}>
                       {winner?.display_name ?? "Not awarded"}
                     </p>
                     <p className="mt-1 font-mono text-xs tabular-nums text-accent">
-                      {winnerValue(winner?.value ?? null, card.unit)}
+                      {winnerValue(winner?.value, card.unit)}
                     </p>
                     <p className="mt-1 text-[10px] leading-relaxed text-muted">{card.caption}</p>
                   </li>
@@ -359,7 +363,7 @@ export default function ComparisonTab({
                         const measured = profile.category_scores[key];
                         const value = typeof measured === "number" && Number.isFinite(measured)
                           ? measured
-                          : null;
+                          : undefined;
                         return (
                           <td
                             key={key}
@@ -367,8 +371,8 @@ export default function ComparisonTab({
                           >
                             <ComparisonCell
                               value={value}
-                              display={value === null ? "–" : num(value, 1)}
-                              max={columnStats[key]}
+                              display={value === undefined ? "–" : num(value, 1)}
+                              max={columnStats.categories[key] ?? 0}
                               label={`${categoryLabel(key)} score for ${profile.display_name}`}
                             />
                           </td>
@@ -422,19 +426,19 @@ function ComparisonCell({
   label,
   invert = false,
 }: {
-  value: number | null;
+  value?: number;
   display: string;
   max: number;
   min?: number;
   label: string;
   invert?: boolean;
 }) {
-  const missing = value === null || !Number.isFinite(value) || (invert && value <= 0);
+  const missing = value === undefined || !Number.isFinite(value) || (invert && value <= 0);
   const normalized = missing
     ? 0
-    : invert && min > 0 && value !== null
+    : invert && min > 0
       ? Math.min(100, (min / value) * 100)
-      : !invert && max > 0 && value !== null
+      : !invert && max > 0
         ? Math.min(100, (value / max) * 100)
         : 0;
   const tone = missing ? "neutral" : normalized >= 80 ? "good" : normalized >= 50 ? "warn" : "bad";

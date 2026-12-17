@@ -14,7 +14,7 @@ ExecutionProvider = Literal["native", "unsloth"]
 
 
 class DiscoveredModel(BaseModel):
-    """A model reported by one of the two local inference providers."""
+    """A model reported by one of the local inference providers."""
 
     id: str
     provider: ProviderType
@@ -196,20 +196,103 @@ class BenchmarkRunSummary(BaseModel):
         )
 
 
+class ModelsListResponse(BaseModel):
+    """Discovered models alongside provider health and live residency state."""
+
+    models: list[DiscoveredModel] = Field(default_factory=list)
+    providers: dict[ProviderType, ProviderStatus] = Field(default_factory=dict)
+    lifecycle: LifecycleStatus
+
+
+class CategoryWinner(BaseModel):
+    """Winning model and measured metric for one comparison category."""
+
+    key: str
+    model_id: str | None = None
+    display_name: str | None = None
+    provider: str | None = None
+    value: float | None = None
+
+
+class ModelProfile(BaseModel):
+    """Aggregated scores, latency, memory footprint, and recommendations for one model."""
+
+    model_id: str
+    display_name: str
+    provider: str
+    overall_score: float
+    pass_rate: float
+    avg_tokens_per_sec: float
+    avg_ttft_ms: float
+    peak_vram_mb: float
+    peak_ram_mb: float
+    category_scores: dict[str, float] = Field(default_factory=dict)
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    recommended_for: list[str] = Field(default_factory=list)
+    avoid_for: list[str] = Field(default_factory=list)
+    when_to_use: str = ""
+
+
+class TaskResultResponse(BaseModel):
+    """Recorded execution, prompt, raw output, and score breakdown for one task."""
+
+    id: int | None = None
+    run_id: str
+    model_id: str
+    provider: str
+    model_key: str = ""
+    suite_id: str
+    task_id: str
+    task_title: str | None = None
+    category: str | None = None
+    status: str
+    score: float | None = None
+    max_score: float | None = None
+    passed: int | bool = 0
+    load_time_ms: float | None = None
+    ttft_ms: float | None = None
+    duration_ms: float | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    tokens_per_sec: float | None = None
+    peak_ram_mb: float | None = None
+    peak_vram_mb: float | None = None
+    avg_cpu_percent: float | None = None
+    avg_gpu_util_percent: float | None = None
+    system_prompt: str | None = None
+    user_prompt: str | None = None
+    raw_output: str | None = None
+    tool_trace_json: str | list[dict[str, Any]] | None = None
+    score_breakdown_json: str | dict[str, Any] | None = None
+    error: str | None = None
+    created_at: str = ""
+
+
+class BenchmarkEventRecord(BaseModel):
+    """One persisted or live benchmark progress event."""
+
+    event: str
+    run_id: str
+    timestamp: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
 class LeaderboardResponse(BaseModel):
     """Category winners and per-model usage recommendations."""
 
     generated_at: str
     model_count: int
     task_count: int
-    winners: dict[str, Any]
-    profiles: list[dict[str, Any]]
+    winners: dict[str, CategoryWinner] = Field(default_factory=dict)
+    profiles: list[ModelProfile] = Field(default_factory=list)
 
 
 class BenchmarkRunDetail(BenchmarkRunSummary):
     """A run with its task results and a report derived from those results."""
 
-    task_results: list[dict[str, Any]] = Field(default_factory=list)
+    task_results: list[TaskResultResponse] = Field(default_factory=list)
     report: LeaderboardResponse | None = None
 
 
@@ -226,4 +309,4 @@ class BenchmarkActiveRunResponse(BaseModel):
 
     active: bool
     run: BenchmarkRunDetail | None = None
-    events: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[BenchmarkEventRecord] = Field(default_factory=list)

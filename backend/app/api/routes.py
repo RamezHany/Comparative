@@ -6,6 +6,7 @@ import asyncio
 import logging
 import secrets
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -29,6 +30,8 @@ from app.schemas import (
     BenchmarkRunDetail,
     BenchmarkRunSummary,
     BenchmarkSuiteListResponse,
+    DiscoveredModel,
+    HardwareSnapshot,
     HealthResponse,
     LeaderboardResponse,
     LifecycleStatus,
@@ -36,6 +39,9 @@ from app.schemas import (
     LoginResponse,
     ModelActionRequest,
     ModelActionResponse,
+    ModelsListResponse,
+    ProviderStatus,
+    ProviderType,
 )
 from app.services.auth import (
     CSRF_COOKIE_NAME,
@@ -60,13 +66,21 @@ router = APIRouter(prefix="/api")
 logger = logging.getLogger("ai-local-bench.csp")
 
 _DISCOVERY_CACHE_TTL_SEC = 30.0
-_discovery_cache: dict[str, dict[str, Any]] = {}
+_discovery_cache: dict[
+    str, tuple[float, list[DiscoveredModel], dict[ProviderType, ProviderStatus]]
+] = {}
 
 
-def _is_model_loaded(model: dict[str, Any], lifecycle: LifecycleStatus) -> bool:
+def _is_model_loaded(
+    model: DiscoveredModel | Mapping[str, Any], lifecycle: LifecycleStatus
+) -> bool:
     """Resolve a discovered model's residency against the live lifecycle state."""
-    provider = model["provider"]
-    model_key = model["model_key"]
+    if isinstance(model, DiscoveredModel):
+        provider = model.provider
+        model_key = model.model_key
+    else:
+        provider = str(model["provider"])
+        model_key = str(model["model_key"])
     if provider == "ollama":
         return model_key in lifecycle.loaded_ollama
     if provider == "unsloth":
@@ -170,45 +184,47 @@ async def csp_report(http_request: Request) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/hardware/current", dependencies=[Depends(require_auth)])
-async def hardware_current() -> dict[str, Any]:
+@router.get(
+    "/hardware/current",
+    response_model=HardwareSnapshot,
+    dependencies=[Depends(require_auth)],
+)
+async def hardware_current() -> HardwareSnapshot:
     """Return a live hardware snapshot without blocking the event loop."""
-    snapshot = await asyncio.to_thread(get_hardware_snapshot)
-    return snapshot.model_dump()
+    return await asyncio.to_thread(get_hardware_snapshot)
 
 
-@router.get("/models", dependencies=[Depends(require_auth)])
+@router.get(
+    "/models",
+    response_model=ModelsListResponse,
+    dependencies=[Depends(require_auth)],
+)
 async def models(
     refresh: bool = False,
     include_embeddings: bool = False,
-) -> dict[str, Any]:
+) -> ModelsListResponse:
     """List discovered models with provider status and current lifecycle state."""
     cache_key = str(include_embeddings)
     now = time.monotonic()
     cached = _discovery_cache.get(cache_key)
-    if refresh or cached is None or now >= cached["expires"]:
+    if refresh or cached is None or now >= cached[0]:
         discovered, provider_status = await discover_all_models(
             include_embeddings=include_embeddings
         )
-        cached = {
-            "payload": {
-                "models": [model.model_dump() for model in discovered],
-                "providers": {
-                    provider: status.model_dump()
-                    for provider, status in provider_status.items()
-                },
-            },
-            "expires": now + _DISCOVERY_CACHE_TTL_SEC,
-        }
+        cached = (now + _DISCOVERY_CACHE_TTL_SEC, discovered, provider_status)
         _discovery_cache[cache_key] = cached
 
+    _, cached_models, cached_providers = cached
     lifecycle = await lifecycle_manager.get_loaded_models()
-    payload = dict(cached["payload"])
-    payload["models"] = [
-        {**model, "is_loaded": _is_model_loaded(model, lifecycle)}
-        for model in cached["payload"]["models"]
+    hydrated_models = [
+        model.model_copy(update={"is_loaded": _is_model_loaded(model, lifecycle)})
+        for model in cached_models
     ]
-    return {**payload, "lifecycle": lifecycle.model_dump()}
+    return ModelsListResponse(
+        models=hydrated_models,
+        providers=cached_providers,
+        lifecycle=lifecycle,
+    )
 
 
 @router.get(
@@ -277,7 +293,7 @@ async def unload_model(request: ModelActionRequest) -> ModelActionResponse:
     dependencies=[Depends(require_auth)],
 )
 async def unload_all_models() -> ModelActionResponse:
-    """Release every loaded model from both providers."""
+    """Release every loaded model from all configured providers."""
     error: str | None = None
     try:
         await lifecycle_manager.unload_all()

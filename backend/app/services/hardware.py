@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import re
+import sqlite3
 import subprocess
 import sys
 from contextlib import suppress
@@ -245,7 +246,7 @@ class HardwareSampler:
                         "gpu_temp_c": snapshot.gpu_temp_c,
                     }
                 )
-        except Exception:  # Telemetry must never abort a benchmark task.
+        except (OSError, RuntimeError, ValueError, sqlite3.Error):  # Telemetry must never abort a benchmark task.
             logger.debug("Could not record a telemetry sample", exc_info=True)
 
     async def _run(self) -> None:

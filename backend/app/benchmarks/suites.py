@@ -5,6 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+SYSTEM_STANDARD_PROMPT = (
+    "You are a careful engineer. Follow the task exactly, "
+    "answer in English, and preserve all required formatting."
+)
+SYSTEM_TOOL_PROMPT = (
+    "You are completing a benchmark task in English. Use the supplied "
+    "tools with valid JSON arguments, ground every figure in tool "
+    "results, and recover from tool errors by reading their hints. "
+    "When all required information is available, stop calling tools "
+    "and give a complete final answer."
+)
+
 SEO_MCP_TOOLS = (
     "seo_get_page_audit",
     "seo_get_keyword_rankings",

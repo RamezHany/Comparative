@@ -38,8 +38,8 @@ function runStats(run: BenchmarkRunSummary) {
   const passed = summary?.tasks_passed ?? 0;
   return {
     models: run.selected_models.length,
-    average: summary?.average_score ?? null,
-    passRate: total > 0 ? (passed / total) * 100 : null,
+    average: summary?.average_score,
+    passRate: total > 0 ? (passed / total) * 100 : undefined,
   };
 }
 
@@ -49,12 +49,12 @@ export default function HistoryTab({
   refreshToken,
 }: HistoryTabProps) {
   const [runs, setRuns] = useState<BenchmarkRunSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<BenchmarkRunDetail | null>(null);
-  const [task, setTask] = useState<TaskResultRow | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | undefined>();
+  const [detail, setDetail] = useState<BenchmarkRunDetail | undefined>();
+  const [task, setTask] = useState<TaskResultRow | undefined>();
+  const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | undefined>();
   const selectionRequest = useRef(0);
 
   const handleCopyAiReview = async (runId: string) => {
@@ -62,7 +62,7 @@ export default function HistoryTab({
       const text = await getRunAiReviewText(runId);
       await navigator.clipboard.writeText(text);
       setCopiedId(runId);
-      setTimeout(() => setCopiedId((prev) => (prev === runId ? null : prev)), 2500);
+      setTimeout(() => setCopiedId((prev) => (prev === runId ? undefined : prev)), 2500);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to copy AI review prompt.");
     }
@@ -74,7 +74,7 @@ export default function HistoryTab({
       .then((result) => {
         if (cancelled) return;
         setRuns(result);
-        setError(null);
+        setError(undefined);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -90,10 +90,10 @@ export default function HistoryTab({
   const selectRun = (runId: string) => {
     const requestId = ++selectionRequest.current;
     setSelectedId(runId);
-    setDetail(null);
-    setTask(null);
+    setDetail(undefined);
+    setTask(undefined);
     setLoading(true);
-    setError(null);
+    setError(undefined);
     void getRunDetail(runId)
       .then((result) => {
         if (requestId !== selectionRequest.current) return;
@@ -120,7 +120,7 @@ export default function HistoryTab({
                 void listRuns()
                   .then((result) => {
                     setRuns(result);
-                    setError(null);
+                    setError(undefined);
                   })
                   .catch((err: unknown) => {
                     setError(err instanceof Error ? err.message : "Unable to list runs.");
@@ -337,7 +337,7 @@ export default function HistoryTab({
         </Card>
       ) : null}
 
-      <TaskDetailDrawer row={task} onClose={() => setTask(null)} />
+      <TaskDetailDrawer row={task} onClose={() => setTask(undefined)} />
     </div>
   );
 }

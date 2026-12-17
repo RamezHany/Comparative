@@ -37,24 +37,25 @@ const TABS: { key: TabKey; label: string; caption: string }[] = [
 const AUTH_OFFLINE: AuthStatus = {
   auth_enabled: false,
   authenticated: true,
-  username: null,
 };
 
+type BackendStatus = "checking" | "online" | "offline";
+
 export default function Dashboard() {
-  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [auth, setAuth] = useState<AuthStatus | undefined>();
   const [activeTab, setActiveTab] = useState<TabKey>("models");
-  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
+  const [activeRunId, setActiveRunId] = useState<string | undefined>();
   const [activeRunSnapshot, setActiveRunSnapshot] =
-    useState<BenchmarkRunDetail | null>(null);
+    useState<BenchmarkRunDetail | undefined>();
   const [activeEvents, setActiveEvents] = useState<BenchmarkEvent[]>([]);
-  const [comparisonRunId, setComparisonRunId] = useState<string | null>(null);
+  const [comparisonRunId, setComparisonRunId] = useState<string | undefined>();
   const [refreshToken, setRefreshToken] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const [discoveryTick, setDiscoveryTick] = useState(0);
   const activeRunChecked = useRef(false);
   const wasOnline = useRef(false);
-  const tabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
+  const tabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement>>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -74,24 +75,24 @@ export default function Dashboard() {
     () =>
       onAuthExpired(() => {
         activeRunChecked.current = false;
-        setActiveRunId(null);
-        setActiveRunSnapshot(null);
+        setActiveRunId(undefined);
+        setActiveRunSnapshot(undefined);
         setActiveEvents([]);
         setAuth((previous) =>
           previous
-            ? { ...previous, authenticated: false, username: null }
+            ? { ...previous, authenticated: false, username: undefined }
             : previous,
         );
       }),
     [],
   );
 
-  const authReady = auth !== null && (!auth.auth_enabled || auth.authenticated);
+  const authReady = auth !== undefined && (!auth.auth_enabled || auth.authenticated);
 
   // Retry active-run discovery whenever the backend becomes reachable again,
   // so a brief outage does not permanently hide a run in progress.
   useEffect(() => {
-    if (!authReady || backendOnline !== true || activeRunId) return;
+    if (!authReady || backendStatus !== "online" || activeRunId) return;
     if (activeRunChecked.current) return;
     activeRunChecked.current = true;
     void getActiveRun()
@@ -108,20 +109,20 @@ export default function Dashboard() {
       .finally(() => {
         activeRunChecked.current = false;
       });
-  }, [authReady, backendOnline, discoveryTick, activeRunId]);
+  }, [authReady, backendStatus, discoveryTick, activeRunId]);
 
   useEffect(() => {
-    const online = backendOnline === true;
+    const online = backendStatus === "online";
     if (online && !wasOnline.current) setDiscoveryTick((tick) => tick + 1);
     wasOnline.current = online;
-  }, [backendOnline]);
+  }, [backendStatus]);
 
   const checkHealth = useCallback(async () => {
     try {
       await getHealth();
-      setBackendOnline(true);
+      setBackendStatus("online");
     } catch {
-      setBackendOnline(false);
+      setBackendStatus("offline");
     }
   }, []);
 
@@ -157,21 +158,23 @@ export default function Dashboard() {
   const handleTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, key: TabKey) => {
       const index = TABS.findIndex((tab) => tab.key === key);
-      let next: number | null = null;
+      let next: number | undefined;
       if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
       else if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
       else if (event.key === "Home") next = 0;
       else if (event.key === "End") next = TABS.length - 1;
-      if (next === null) return;
+      if (next === undefined) return;
+      const targetTab = TABS[next];
+      if (!targetTab) return;
       event.preventDefault();
-      selectTab(TABS[next].key);
+      selectTab(targetTab.key);
     },
     [selectTab],
   );
 
   const handleRunStarted = useCallback(
     (runId: string) => {
-      setActiveRunSnapshot(null);
+      setActiveRunSnapshot(undefined);
       setActiveEvents([]);
       setActiveRunId(runId);
       selectTab("live");
@@ -199,19 +202,18 @@ export default function Dashboard() {
       // Clear local state even when the backend is unreachable.
     } finally {
       activeRunChecked.current = false;
-      setActiveRunId(null);
-      setActiveRunSnapshot(null);
+      setActiveRunId(undefined);
+      setActiveRunSnapshot(undefined);
       setActiveEvents([]);
       setAuth((previous) => ({
         auth_enabled: previous?.auth_enabled ?? true,
         authenticated: false,
-        username: null,
       }));
       setSigningOut(false);
     }
   };
 
-  if (auth === null) {
+  if (auth === undefined) {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <Card className="flex items-center gap-3 px-6 py-5">
@@ -253,12 +255,18 @@ export default function Dashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
           <StatusDot
-            tone={backendOnline === null ? "neutral" : backendOnline ? "good" : "bad"}
+            tone={
+              backendStatus === "checking"
+                ? "neutral"
+                : backendStatus === "online"
+                  ? "good"
+                  : "bad"
+            }
           />
           <span className="font-mono text-[11px] text-muted">
-            {backendOnline === null
+            {backendStatus === "checking"
               ? "Checking backend…"
-              : backendOnline
+              : backendStatus === "online"
                 ? "Backend online"
                 : "Backend offline"}
           </span>
@@ -286,7 +294,7 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {backendOnline === false ? (
+      {backendStatus === "offline" ? (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-3"
@@ -319,7 +327,11 @@ export default function Dashboard() {
             <button
               key={tab.key}
               ref={(node) => {
-                tabRefs.current[tab.key] = node;
+                if (node) {
+                  tabRefs.current[tab.key] = node;
+                } else {
+                  delete tabRefs.current[tab.key];
+                }
               }}
               type="button"
               role="tab"
@@ -382,7 +394,7 @@ export default function Dashboard() {
             runId={activeRunId}
             onRunIdChange={setActiveRunId}
             initialEvents={snapshotMatches ? activeEvents : []}
-            initialRun={snapshotMatches ? activeRunSnapshot : null}
+            initialRun={snapshotMatches ? activeRunSnapshot : undefined}
           />
         ) : null}
         {activeTab === "finder" ? (

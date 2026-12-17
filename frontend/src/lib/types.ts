@@ -1,8 +1,9 @@
 /**
  * TypeScript mirror of the FastAPI response and request contracts.
  *
- * The shapes below follow backend/app/schemas.py and the serialized rows
- * produced by backend/app/benchmarks/runner.py and advisor.py exactly.
+ * JSON null values returned by FastAPI are normalized to undefined at the
+ * HTTP/SSE boundary in api.ts so optional fields use clean optional `?`
+ * properties without `| null` unions leaking through the UI.
  */
 
 export type ProviderType = "ollama" | "lmstudio" | "unsloth";
@@ -16,12 +17,12 @@ export interface DiscoveredModel {
   model_key: string;
   display_name: string;
   model_type: ModelType;
-  params: string | null;
-  quantization: string | null;
-  architecture: string | null;
-  size_bytes: number | null;
-  max_context_length: number | null;
-  trained_for_tool_use: boolean | null;
+  params?: string;
+  quantization?: string;
+  architecture?: string;
+  size_bytes?: number;
+  max_context_length?: number;
+  trained_for_tool_use?: boolean;
   vision: boolean;
   is_loaded: boolean;
   capabilities: string[];
@@ -30,7 +31,7 @@ export interface DiscoveredModel {
 export interface HardwareSnapshot {
   timestamp: string;
   cpu_percent: number;
-  cpu_freq_mhz: number | null;
+  cpu_freq_mhz?: number;
   cpu_cores: number;
   ram_total_mb: number;
   ram_used_mb: number;
@@ -38,19 +39,19 @@ export interface HardwareSnapshot {
   ram_percent: number;
   gpu_available: boolean;
   gpu_backend?: string;
-  gpu_name: string | null;
-  vram_total_mb: number | null;
-  vram_used_mb: number | null;
-  vram_percent: number | null;
-  gpu_util_percent: number | null;
-  gpu_temp_c: number | null;
+  gpu_name?: string;
+  vram_total_mb?: number;
+  vram_used_mb?: number;
+  vram_percent?: number;
+  gpu_util_percent?: number;
+  gpu_temp_c?: number;
 }
 
 export interface ProviderStatus {
   reachable: boolean;
   model_count: number;
   source: string;
-  error: string | null;
+  error?: string;
   limited?: boolean;
 }
 
@@ -68,13 +69,13 @@ export interface ModelActionRequest {
 }
 
 export interface ModelActionResponse {
-  provider: ProviderType | null;
-  model_key: string | null;
+  provider?: ProviderType;
+  model_key?: string;
   action: string;
   success: boolean;
-  load_time_ms: number | null;
+  load_time_ms?: number;
   lifecycle: LifecycleStatus;
-  error: string | null;
+  error?: string;
 }
 
 export interface HealthResponse {
@@ -129,7 +130,7 @@ export interface RunSummary {
 export interface BenchmarkRunSummary {
   id: string;
   created_at: string;
-  finished_at: string | null;
+  finished_at?: string;
   status: string;
   mode: string;
   execution_provider?: ExecutionProvider;
@@ -137,16 +138,16 @@ export interface BenchmarkRunSummary {
   selected_models: string[];
   selected_suites: string[];
   selected_tasks?: string[];
-  summary: RunSummary | null;
-  error: string | null;
+  summary?: RunSummary;
+  error?: string;
 }
 
 export interface CategoryWinner {
   key: string;
-  model_id: string | null;
-  display_name: string | null;
-  provider: ProviderType | null;
-  value: number | null;
+  model_id?: string;
+  display_name?: string;
+  provider?: ProviderType;
+  value?: number;
 }
 
 export interface ModelProfile {
@@ -189,35 +190,35 @@ export interface TaskResultRow {
   model_key: string;
   suite_id: string;
   task_id: string;
-  task_title: string | null;
-  category: string | null;
+  task_title?: string;
+  category?: string;
   status: string;
-  score: number | null;
-  max_score: number | null;
+  score?: number;
+  max_score?: number;
   passed: number;
-  load_time_ms: number | null;
-  ttft_ms: number | null;
-  duration_ms: number | null;
-  prompt_tokens: number | null;
-  completion_tokens: number | null;
-  total_tokens: number | null;
-  tokens_per_sec: number | null;
-  peak_ram_mb: number | null;
-  peak_vram_mb: number | null;
-  avg_cpu_percent: number | null;
-  avg_gpu_util_percent: number | null;
-  system_prompt?: string | null;
-  user_prompt?: string | null;
-  raw_output: string | null;
-  tool_trace_json: string | ToolCallTrace[] | null;
-  score_breakdown_json: string | Record<string, unknown> | null;
-  error: string | null;
+  load_time_ms?: number;
+  ttft_ms?: number;
+  duration_ms?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  tokens_per_sec?: number;
+  peak_ram_mb?: number;
+  peak_vram_mb?: number;
+  avg_cpu_percent?: number;
+  avg_gpu_util_percent?: number;
+  system_prompt?: string;
+  user_prompt?: string;
+  raw_output?: string;
+  tool_trace_json?: string | ToolCallTrace[];
+  score_breakdown_json?: string | Record<string, unknown>;
+  error?: string;
   created_at: string;
 }
 
 export interface BenchmarkRunDetail extends BenchmarkRunSummary {
   task_results: TaskResultRow[];
-  report: LeaderboardResponse | null;
+  report?: LeaderboardResponse;
 }
 
 export interface BenchmarkCancelResponse {
@@ -248,7 +249,7 @@ export interface BenchmarkEventData {
   model_id?: string;
   display_name?: string;
   provider?: ProviderType;
-  load_time_ms?: number | null;
+  load_time_ms?: number;
   suite_id?: string;
   task_id?: string;
   title?: string;
@@ -256,9 +257,9 @@ export interface BenchmarkEventData {
   max_score?: number;
   passed?: boolean;
   status?: string;
-  error?: string | null;
+  error?: string;
   clean?: boolean;
-  summary?: RunSummary | null;
+  summary?: RunSummary;
   [key: string]: unknown;
 }
 
@@ -273,7 +274,7 @@ export interface BenchmarkEvent {
 export interface AuthStatus {
   auth_enabled: boolean;
   authenticated: boolean;
-  username: string | null;
+  username?: string;
 }
 
 export interface LoginRequest {
@@ -288,15 +289,15 @@ export interface LoginResponse extends AuthStatus {
 /** Snapshot of the run that was active when the page loaded. */
 export interface ActiveRunResponse {
   active: boolean;
-  run: BenchmarkRunDetail | null;
+  run?: BenchmarkRunDetail;
   events: BenchmarkEvent[];
 }
 
 export type FitTier = "full_gpu" | "hybrid_gpu_ram" | "cpu_tight" | "wont_fit";
 
 export interface HardwareBudget {
-  vram_total_mb: number | null;
-  vram_free_mb: number | null;
+  vram_total_mb?: number;
+  vram_free_mb?: number;
   ram_total_mb: number;
   ram_available_mb: number;
   recommended_max_model_gb: number;
@@ -307,16 +308,16 @@ export interface InstalledModelFit {
   provider: ProviderType;
   model_key: string;
   display_name: string;
-  params: string | null;
-  quantization: string | null;
+  params?: string;
+  quantization?: string;
   size_gb: number;
   estimated_vram_mb: number;
   estimated_total_mb: number;
   fit_tier: FitTier;
   fit_label: string;
   fit_score: number;
-  trained_for_tool_use: boolean | null;
-  max_context_length: number | null;
+  trained_for_tool_use?: boolean;
+  max_context_length?: number;
   estimate_source: string;
   reason: string;
 }
@@ -330,11 +331,11 @@ export interface InstalledFitResponse {
 export interface FinderSearchResult {
   repo_id: string;
   model_name: string;
-  author: string | null;
+  author?: string;
   downloads: number;
   likes: number;
-  recommended_quant: string | null;
-  estimated_size_gb: number | null;
+  recommended_quant?: string;
+  estimated_size_gb?: number;
   fit_tier: FitTier;
   fit_label: string;
   fit_score: number;
@@ -361,8 +362,8 @@ export interface FinderInstallJob {
   job_id: string;
   provider: string;
   target: string;
-  status: "downloading" | "completed" | "failed" | string;
+  status: "downloading" | "completed" | "failed";
   command: string;
   output_tail: string[];
-  error: string | null;
+  error?: string;
 }

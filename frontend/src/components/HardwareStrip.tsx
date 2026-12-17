@@ -34,9 +34,9 @@ export default function HardwareStrip({
   refreshToken,
 }: HardwareStripProps) {
   const [live, setLive] = useState(true);
-  const [snapshot, setSnapshot] = useState<HardwareSnapshot | null>(null);
-  const [lifecycle, setLifecycle] = useState<LifecycleStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<HardwareSnapshot | undefined>();
+  const [lifecycle, setLifecycle] = useState<LifecycleStatus | undefined>();
+  const [error, setError] = useState<string | undefined>();
   const [unloading, setUnloading] = useState(false);
 
   const poll = useCallback(async () => {
@@ -47,7 +47,7 @@ export default function HardwareStrip({
       ]);
       setSnapshot(hardware);
       setLifecycle(status);
-      setError(null);
+      setError(undefined);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -83,7 +83,7 @@ export default function HardwareStrip({
       const result = await unloadAllModels();
       setLifecycle(result.lifecycle);
       setError(
-        result.error ?? (result.success ? null : "Unload all did not complete."),
+        result.error ?? (result.success ? undefined : "Unload all did not complete."),
       );
       onModelsChanged();
       await poll();

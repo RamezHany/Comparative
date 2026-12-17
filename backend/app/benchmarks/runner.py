@@ -19,7 +19,14 @@ from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
 from app.benchmarks.exporter import enrich_task_prompts
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
-from app.benchmarks.suites import SUITES, BenchmarkTask, all_tasks, select_tasks
+from app.benchmarks.suites import (
+    SUITES,
+    SYSTEM_STANDARD_PROMPT,
+    SYSTEM_TOOL_PROMPT,
+    BenchmarkTask,
+    all_tasks,
+    select_tasks,
+)
 from app.config import settings
 from app.db import WORKER_ID, Database, db
 from app.schemas import (
@@ -626,10 +633,7 @@ class BenchmarkRunner:
                 messages = [
                     {
                         "role": "system",
-                        "content": (
-                            "You are a careful engineer. Follow the task exactly, "
-                            "answer in English, and preserve all required formatting."
-                        ),
+                        "content": SYSTEM_STANDARD_PROMPT,
                     },
                     {
                         "role": "user",
@@ -730,13 +734,7 @@ class BenchmarkRunner:
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
-                "content": (
-                    "You are completing a benchmark task in English. Use the supplied "
-                    "tools with valid JSON arguments, ground every figure in tool "
-                    "results, and recover from tool errors by reading their hints. "
-                    "When all required information is available, stop calling tools "
-                    "and give a complete final answer."
-                ),
+                "content": SYSTEM_TOOL_PROMPT,
             },
             {"role": "user", "content": task.prompt},
         ]

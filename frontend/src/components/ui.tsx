@@ -236,11 +236,3 @@ export function ErrorNote({ message }: { message: string }) {
     </div>
   );
 }
-
-export function InlineNote({ children }: { children: ReactNode }) {
-  return (
-    <p className="text-xs leading-relaxed text-muted" role="note">
-      {children}
-    </p>
-  );
-}

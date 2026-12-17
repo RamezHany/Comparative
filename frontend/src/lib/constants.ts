@@ -16,7 +16,7 @@ export const CATEGORY_KEYS = [
   "system1_score",
 ] as const;
 
-export const CATEGORY_LABELS: Record<string, string> = {
+const CATEGORY_LABELS: Record<string, string> = {
   seo_mcp: "SEO & meta tags",
   analytics_mcp: "GA diagnostics",
   content_seo: "SEO content",
@@ -67,7 +67,7 @@ export const LIFECYCLE_PHASES = [
   "Releasing memory",
 ] as const;
 
-export const TERMINAL_EVENTS = new Set([
+export const TERMINAL_EVENTS: ReadonlySet<string> = new Set([
   "run_completed",
   "run_failed",
   "run_cancelled",

@@ -27,13 +27,13 @@ export default function LoginScreen({ onAuthenticated }: LoginScreenProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setError(undefined);
     try {
       const status = await login({ username, password });
       onAuthenticated(status);

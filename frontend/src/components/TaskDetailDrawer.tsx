@@ -7,7 +7,7 @@ import type { TaskResultRow, ToolCallTrace } from "../lib/types";
 import { Button, Pill, focusRing } from "./ui";
 
 interface TaskDetailDrawerProps {
-  row: TaskResultRow | null;
+  row?: TaskResultRow;
   onClose: () => void;
 }
 
@@ -39,7 +39,7 @@ function BreakdownValue({ value }: { value: unknown }) {
   if (typeof value === "object") {
     return (
       <dl className="ml-2 mt-1 space-y-1 border-l border-line pl-3">
-        {Object.entries(value as Record<string, unknown>).map(([key, nested]) => (
+        {Object.entries(value).map(([key, nested]) => (
           <div key={key} className="flex flex-wrap items-start gap-2">
             <dt className="min-w-32 font-mono text-[10px] text-muted">{key}</dt>
             <dd className="min-w-0">
@@ -65,9 +65,9 @@ function Detail({ label, value }: { label: string; value: string }) {
 export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
+  const restoreRef = useRef<HTMLElement | undefined>(undefined);
   const onCloseRef = useRef(onClose);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<string | undefined>();
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
@@ -75,7 +75,7 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
   useEffect(() => {
     if (!row) return;
     restoreRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const appRoot = document.getElementById("dashboard-root");
     appRoot?.setAttribute("inert", "");
     closeRef.current?.focus();
@@ -95,6 +95,7 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
+      if (!first || !last) return;
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -119,7 +120,7 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
   const copyText = (field: string, value: string) => {
     void navigator.clipboard.writeText(value).then(() => {
       setCopiedField(field);
-      setTimeout(() => setCopiedField((current) => (current === field ? null : current)), 2000);
+      setTimeout(() => setCopiedField((current) => (current === field ? undefined : current)), 2000);
     });
   };
 

@@ -37,10 +37,10 @@ import {
 import TaskDetailDrawer from "./TaskDetailDrawer";
 
 interface LiveMonitorTabProps {
-  runId: string | null;
-  onRunIdChange: (runId: string | null) => void;
+  runId?: string;
+  onRunIdChange: (runId?: string) => void;
   initialEvents?: BenchmarkEvent[];
-  initialRun?: BenchmarkRunDetail | null;
+  initialRun?: BenchmarkRunDetail;
 }
 
 interface TaskCardData {
@@ -51,7 +51,7 @@ interface TaskCardData {
   score: number;
   maxScore: number;
   passed: boolean;
-  error: string | null;
+  error?: string;
 }
 
 function timeOf(value: string): string {
@@ -116,7 +116,7 @@ function taskCardFromRow(row: TaskResultRow, index: number): TaskCardData {
 
 interface HydratedState {
   phase: number;
-  model: { id: string; name: string; provider: ProviderType | null } | null;
+  model?: { id: string; name: string; provider?: ProviderType };
   titles: Record<string, string>;
   terminal: boolean;
 }
@@ -125,7 +125,6 @@ interface HydratedState {
 function hydrateFromEvents(events: BenchmarkEvent[]): HydratedState {
   const state: HydratedState = {
     phase: 0,
-    model: null,
     titles: {},
     terminal: false,
   };
@@ -135,7 +134,7 @@ function hydrateFromEvents(events: BenchmarkEvent[]): HydratedState {
         state.model = {
           id: event.data.model_id ?? "",
           name: event.data.display_name ?? event.data.model_id ?? "Unknown model",
-          provider: event.data.provider ?? null,
+          provider: event.data.provider,
         };
         state.phase = 1;
         break;
@@ -156,7 +155,7 @@ function hydrateFromEvents(events: BenchmarkEvent[]): HydratedState {
       case "model_unloaded":
         state.phase = 3;
         if (event.event === "model_unloaded" && event.data.clean) {
-          state.model = null;
+          state.model = undefined;
         }
         break;
       case "run_completed":
@@ -176,7 +175,7 @@ export default function LiveMonitorTab({
   runId,
   onRunIdChange,
   initialEvents = [],
-  initialRun = null,
+  initialRun,
 }: LiveMonitorTabProps) {
   const watchId = runId;
   // The event snapshot is fixed for this mount; later events arrive via SSE.
@@ -190,24 +189,24 @@ export default function LiveMonitorTab({
   const [currentModel, setCurrentModel] = useState<{
     id: string;
     name: string;
-    provider: ProviderType | null;
-  } | null>(hydrated.model);
+    provider?: ProviderType;
+  } | undefined>(hydrated.model);
   const [totalTasks, setTotalTasks] = useState(0);
   const [terminal, setTerminal] = useState(hydrated.terminal);
   const [currentTask, setCurrentTask] = useState<{
     id: string;
     title: string;
     modelId: string;
-  } | null>(null);
+  } | undefined>();
   const [elapsedSec, setElapsedSec] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [copiedAiReview, setCopiedAiReview] = useState(false);
   const [taskRowsByKey, setTaskRowsByKey] = useState<Record<string, TaskResultRow>>({});
-  const [inspectedTask, setInspectedTask] = useState<TaskResultRow | null>(null);
-  const [inspectingKey, setInspectingKey] = useState<string | null>(null);
+  const [inspectedTask, setInspectedTask] = useState<TaskResultRow | undefined>();
+  const [inspectingKey, setInspectingKey] = useState<string | undefined>();
   const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
-  const [error, setError] = useState<string | null>(null);
-  const [cancelMessage, setCancelMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
+  const [cancelMessage, setCancelMessage] = useState<string | undefined>();
   const seenEvents = useRef<Set<string>>(new Set(initialEvents.map(eventKey)));
   const seenTasks = useRef<Set<string>>(new Set());
   const feedRef = useRef<HTMLDivElement>(null);
@@ -244,8 +243,8 @@ export default function LiveMonitorTab({
       if (cancelled) return;
       setConnection("live");
       const [detail, suiteResponse] = await Promise.all([
-        getRunDetail(runId).catch(() => null),
-        getSuites().catch(() => null),
+        getRunDetail(runId).catch(() => undefined),
+        getSuites().catch(() => undefined),
       ]);
       if (cancelled) return;
       const runDetail = detail ?? initialRunRef.current;
@@ -305,7 +304,7 @@ export default function LiveMonitorTab({
             setCurrentModel({
               id: event.data.model_id ?? "",
               name: event.data.display_name ?? event.data.model_id ?? "Unknown model",
-              provider: event.data.provider ?? null,
+              provider: event.data.provider,
             });
             setPhaseIndex(1);
             break;
@@ -321,16 +320,20 @@ export default function LiveMonitorTab({
                 modelId: event.data.model_id ?? "",
               });
             }
-            if (event.data.task_id && event.data.title) {
-              setTaskTitles((previous) => ({
-                ...previous,
-                [event.data.task_id as string]: event.data.title as string,
-              }));
+            {
+              const startedTaskId = event.data.task_id;
+              const startedTitle = event.data.title;
+              if (startedTaskId && startedTitle) {
+                setTaskTitles((previous) => ({
+                  ...previous,
+                  [startedTaskId]: startedTitle,
+                }));
+              }
             }
             break;
           case "task_completed": {
             setPhaseIndex(2);
-            setCurrentTask(null);
+            setCurrentTask(undefined);
             const taskId = event.data.task_id ?? "task";
             const dedupeKey = taskKey(event.data.model_id ?? "", taskId);
             if (!seenTasks.current.has(dedupeKey)) {
@@ -345,7 +348,7 @@ export default function LiveMonitorTab({
                   score: event.data.score ?? 0,
                   maxScore: event.data.max_score ?? 0,
                   passed: Boolean(event.data.passed),
-                  error: event.data.error ?? null,
+                  error: event.data.error,
                 },
               ]);
             }
@@ -353,18 +356,18 @@ export default function LiveMonitorTab({
           }
           case "model_unloading":
           case "model_error":
-            setCurrentTask(null);
+            setCurrentTask(undefined);
             setPhaseIndex(3);
             break;
           case "model_unloaded":
-            setCurrentTask(null);
+            setCurrentTask(undefined);
             setPhaseIndex(3);
-            if (event.data.clean) setCurrentModel(null);
+            if (event.data.clean) setCurrentModel(undefined);
             break;
           case "run_completed":
           case "run_failed":
           case "run_cancelled":
-            setCurrentTask(null);
+            setCurrentTask(undefined);
             if (
               event.event === "run_completed" &&
               typeof event.data.summary?.tasks_total === "number"
@@ -430,8 +433,8 @@ export default function LiveMonitorTab({
     }, 1000);
     const poller = setInterval(() => {
       void Promise.all([
-        getRunDetail(watchId).catch(() => null),
-        getActiveRun().catch(() => null),
+        getRunDetail(watchId).catch(() => undefined),
+        getActiveRun().catch(() => undefined),
       ])
         .then(([detail, active]) => {
           if (active?.active && active.run?.id === watchId && active.events.length > 0) {
@@ -453,7 +456,7 @@ export default function LiveMonitorTab({
                 modelId: last.data.model_id ?? "",
               });
             } else if (last?.event === "task_completed") {
-              setCurrentTask(null);
+              setCurrentTask(undefined);
             }
           }
           if (!detail) return;
@@ -479,8 +482,8 @@ export default function LiveMonitorTab({
             });
           }
           if (detail.status !== "running") {
-            setCurrentTask(null);
-            setCurrentModel(null);
+            setCurrentTask(undefined);
+            setCurrentModel(undefined);
             setPhaseIndex(4);
             setTerminal(true);
             setCancelling(false);
@@ -504,7 +507,7 @@ export default function LiveMonitorTab({
     [taskCards],
   );
   const averageScore = useMemo(() => {
-    if (taskCards.length === 0) return null;
+    if (taskCards.length === 0) return undefined;
     const sum = taskCards.reduce((total, card) => total + card.score, 0);
     return sum / taskCards.length;
   }, [taskCards]);
@@ -518,7 +521,7 @@ export default function LiveMonitorTab({
 
   const handleCancel = async () => {
     if (!watchId) return;
-    setError(null);
+    setError(undefined);
     setCancelling(true);
     try {
       const result = await cancelRun(watchId);
@@ -530,7 +533,7 @@ export default function LiveMonitorTab({
   };
 
   const chooseRun = (value: string) => {
-    onRunIdChange(value || null);
+    onRunIdChange(value || undefined);
   };
 
   const handleInspectTask = async (card: TaskCardData) => {
@@ -557,7 +560,7 @@ export default function LiveMonitorTab({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load task details.");
     } finally {
-      setInspectingKey(null);
+      setInspectingKey(undefined);
     }
   };
 
@@ -679,9 +682,9 @@ export default function LiveMonitorTab({
             />
             <Metric
               label="Average score"
-              value={averageScore !== null ? num(averageScore, 1) : "–"}
-              unit={averageScore !== null ? "/ 100" : undefined}
-              tone={averageScore !== null && averageScore >= 60 ? "good" : "neutral"}
+              value={averageScore !== undefined ? num(averageScore, 1) : "–"}
+              unit={averageScore !== undefined ? "/ 100" : undefined}
+              tone={averageScore !== undefined && averageScore >= 60 ? "good" : "neutral"}
             />
           </div>
         ) : null}
@@ -920,7 +923,7 @@ export default function LiveMonitorTab({
           </ul>
         </Card>
       ) : null}
-      <TaskDetailDrawer row={inspectedTask} onClose={() => setInspectedTask(null)} />
+      <TaskDetailDrawer row={inspectedTask} onClose={() => setInspectedTask(undefined)} />
     </div>
   );
 }

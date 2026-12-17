@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import hmac
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from app.api.finder_routes import router as finder_router
 from app.api.routes import router
@@ -19,7 +21,7 @@ from app.services.auth import CSRF_COOKIE_NAME
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Initialize storage and close runs orphaned by an earlier shutdown."""
     await init_db()
     now = datetime.now().astimezone()
@@ -48,7 +50,9 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def csrf_protection(request: Request, call_next: Any) -> Any:
+async def csrf_protection(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
     """Require a double-submit token for cookie-authenticated mutations."""
     if (
         settings.auth_enabled

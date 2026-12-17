@@ -81,7 +81,7 @@ export default function ModelsTab({
   onModelsChanged,
   refreshToken,
 }: ModelsTabProps) {
-  const [data, setData] = useState<ModelsResponse | null>(null);
+  const [data, setData] = useState<ModelsResponse | undefined>();
   const [suites, setSuites] = useState<BenchmarkSuiteInfo[]>([]);
   const [testedIds, setTestedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
@@ -94,9 +94,9 @@ export default function ModelsTab({
   const [sessionName, setSessionName] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
-  const [modelAction, setModelAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [modelAction, setModelAction] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
 
   const loadModels = useCallback(
     async (refresh: boolean) => {
@@ -104,7 +104,7 @@ export default function ModelsTab({
       try {
         const response = await getModels(refresh, includeEmbeddings);
         setData(response);
-        setError(null);
+        setError(undefined);
       } catch (err) {
         setError(errorMessage(err));
       } finally {
@@ -186,8 +186,8 @@ export default function ModelsTab({
 
   const handleModelAction = async (model: DiscoveredModel, action: "load" | "unload") => {
     setModelAction(`${model.id}:${action}`);
-    setError(null);
-    setNotice(null);
+    setError(undefined);
+    setNotice(undefined);
     try {
       const result =
         action === "load"
@@ -207,7 +207,7 @@ export default function ModelsTab({
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      setModelAction(null);
+      setModelAction(undefined);
     }
   };
 
@@ -221,8 +221,8 @@ export default function ModelsTab({
       return;
     }
     setBusy(true);
-    setError(null);
-    setNotice(null);
+    setError(undefined);
+    setNotice(undefined);
     try {
       const fullSuites = suites
         .filter((suite) => isSuiteFullySelected(suite, selectedTasks))
@@ -433,7 +433,7 @@ export default function ModelsTab({
           </span>
         </div>
 
-        {data === null ? (
+        {!data ? (
           <div
             role="status"
             className="flex items-center justify-center gap-2.5 px-6 py-12 text-xs text-muted"
@@ -508,13 +508,13 @@ export default function ModelsTab({
                           value={
                             model.max_context_length
                               ? `${integer(model.max_context_length)} tokens`
-                              : null
+                              : undefined
                           }
                         />
                         <Spec
                           label="Tool use"
                           value={
-                            model.trained_for_tool_use === null
+                            model.trained_for_tool_use === undefined
                               ? "Unknown"
                               : model.trained_for_tool_use
                                 ? "Supported"
@@ -534,7 +534,7 @@ export default function ModelsTab({
                         <Button
                           size="sm"
                           variant={model.is_loaded ? "secondary" : "primary"}
-                          disabled={model.is_loaded || modelAction !== null}
+                          disabled={model.is_loaded || modelAction !== undefined}
                           busy={loadingThis}
                           onClick={() => void handleModelAction(model, "load")}
                         >
@@ -543,7 +543,7 @@ export default function ModelsTab({
                         <Button
                           size="sm"
                           variant="danger"
-                          disabled={!model.is_loaded || modelAction !== null}
+                          disabled={!model.is_loaded || modelAction !== undefined}
                           busy={unloadingThis}
                           onClick={() => void handleModelAction(model, "unload")}
                         >
@@ -727,7 +727,7 @@ function Spec({
   tone = "neutral",
 }: {
   label: string;
-  value: string | null;
+  value?: string;
   tone?: "good" | "warn" | "neutral";
 }) {
   const toneClass =
@@ -735,7 +735,7 @@ function Spec({
   return (
     <div className="min-w-0">
       <dt className="text-[10px] tracking-wide text-muted uppercase">{label}</dt>
-      <dd className={`truncate font-mono tabular-nums ${toneClass}`} title={value ?? undefined}>
+      <dd className={`truncate font-mono tabular-nums ${toneClass}`} title={value}>
         {value ?? "–"}
       </dd>
     </div>

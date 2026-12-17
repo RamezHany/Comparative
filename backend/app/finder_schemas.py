@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas import HardwareSnapshot
+from app.schemas import HardwareSnapshot, ProviderType
 
 FitTier = Literal["full_gpu", "hybrid_gpu_ram", "cpu_tight", "wont_fit"]
 
@@ -28,7 +28,7 @@ class InstalledModelFit(BaseModel):
     """Memory fit assessment for one locally installed model."""
 
     model_id: str
-    provider: str
+    provider: ProviderType
     model_key: str
     display_name: str
     params: str | None = None
