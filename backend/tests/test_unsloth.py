@@ -503,5 +503,34 @@ async def test_unsloth_ref_load_spec_and_reuse_loaded(
     assert load_called is False
 
 
+@pytest.mark.asyncio
+async def test_unsloth_unload_prefers_active_loaded_key(
+    monkeypatch: Any,
+) -> None:
+    manager = lifecycle.ModelLifecycleManager()
+    resident = {"gemma-4-E4B-it-GGUF"}
+    unload_payloads: list[Any] = []
+
+    async def fake_keys() -> set[str]:
+        return set(resident)
+
+    async def fake_request(
+        method: str, path: str, payload: Any = None, **_kwargs: Any
+    ) -> Any:
+        if method == "POST" and path == "/api/inference/unload":
+            unload_payloads.append(payload)
+            model_path = (payload or {}).get("model_path")
+            if model_path in resident:
+                resident.discard(model_path)
+        return {}
+
+    monkeypatch.setattr(manager, "_unsloth_loaded_keys", fake_keys)
+    monkeypatch.setattr(manager, "_request", fake_request)
+
+    await manager.unload_model("unsloth", "lmstudio-community/gemma-4-E4B-it-GGUF")
+    assert unload_payloads == [{"model_path": "gemma-4-E4B-it-GGUF"}]
+    assert resident == set()
+
+
 async def _async_val(value: Any) -> Any:
     return value

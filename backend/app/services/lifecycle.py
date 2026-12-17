@@ -185,10 +185,18 @@ class ModelLifecycleManager:
     async def _unload_unsloth_once(self, model_key: str) -> None:
         """Ask Unsloth Studio to unload an active model from inference memory."""
         headers = unsloth_headers(self.config)
-        candidates = [model_key]
+        candidates: list[str] = []
+        try:
+            loaded_now = await self._unsloth_loaded_keys() or set()
+        except (httpx.HTTPError, ValueError, OSError):
+            loaded_now = set()
+        for key in sorted(loaded_now):
+            if matches_unsloth_key(key, model_key) and key not in candidates:
+                candidates.append(key)
         short = model_key.rsplit("/", 1)[-1]
-        if short and short != model_key:
-            candidates.append(short)
+        for fallback in (short, model_key):
+            if fallback and fallback not in candidates:
+                candidates.append(fallback)
         payloads: list[dict[str, str]] = [{"model_path": c} for c in candidates]
         payloads.append({"model": model_key})
         payloads.append({})

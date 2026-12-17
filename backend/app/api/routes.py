@@ -46,7 +46,7 @@ from app.services.auth import (
     token_candidates,
     verify_credentials,
 )
-from app.services.discovery import discover_all_models
+from app.services.discovery import discover_all_models, matches_unsloth_key
 from app.services.errors import safe_message
 from app.services.hardware import get_hardware_snapshot
 from app.services.lifecycle import lifecycle_manager
@@ -62,16 +62,17 @@ _discovery_cache: dict[str, dict[str, Any]] = {}
 def _is_model_loaded(model: dict[str, Any], lifecycle: LifecycleStatus) -> bool:
     """Resolve a discovered model's residency against the live lifecycle state."""
     provider = model["provider"]
-    if provider == "ollama":
-        keys = lifecycle.loaded_ollama
-        return model["model_key"] in keys
-    keys = (
-        lifecycle.loaded_lmstudio
-        if provider == "lmstudio"
-        else lifecycle.loaded_unsloth
-    )
     model_key = model["model_key"]
-    return any(key == model_key or key.startswith(f"{model_key}@") for key in keys)
+    if provider == "ollama":
+        return model_key in lifecycle.loaded_ollama
+    if provider == "unsloth":
+        return any(
+            matches_unsloth_key(key, model_key) for key in lifecycle.loaded_unsloth
+        )
+    return any(
+        key == model_key or key.startswith(f"{model_key}@")
+        for key in lifecycle.loaded_lmstudio
+    )
 
 
 @router.get("/health", response_model=HealthResponse)
