@@ -248,7 +248,7 @@ export default function Dashboard() {
             AI Local Bench
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Strictly sequential evaluation of Ollama and LM Studio models across fixed benchmark suites.
+            Strictly sequential evaluation of Ollama, LM Studio, and Unsloth Studio models across fixed benchmark suites.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
@@ -311,7 +311,7 @@ export default function Dashboard() {
       <div
         role="tablist"
         aria-label="Dashboard sections"
-        className="flex flex-wrap gap-1 border-b border-line pb-px"
+        className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface p-1.5 sm:grid-cols-3 lg:grid-cols-5"
       >
         {TABS.map((tab) => {
           const selected = activeTab === tab.key;
@@ -329,18 +329,33 @@ export default function Dashboard() {
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.key)}
               onKeyDown={(event) => handleTabKeyDown(event, tab.key)}
-              className={`relative -mb-px rounded-t-md border-b-2 px-3 py-2 text-left text-xs font-semibold transition-colors ${focusRing} ${
+              className={`group relative flex flex-col justify-between rounded-lg border px-3 py-2 text-left text-xs transition-all ${focusRing} ${
                 selected
-                  ? "border-accent bg-elevated/60 text-ink"
-                  : "border-transparent text-muted hover:bg-elevated/40 hover:text-ink"
+                  ? "border-accent/50 bg-elevated text-ink shadow-sm"
+                  : "border-transparent text-muted hover:border-line/70 hover:bg-elevated/40 hover:text-ink"
               }`}
             >
-              <span className="block">{tab.label}</span>
-              <span className="mt-0.5 hidden text-[10px] font-normal text-muted sm:block">
+              <span className="flex items-center justify-between gap-2 font-semibold">
+                <span className="truncate">{tab.label}</span>
+                {tab.key === "live" && activeRunId ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wide text-accent uppercase">
+                    <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+                    Active
+                  </span>
+                ) : null}
+              </span>
+              <span
+                className={`mt-0.5 hidden truncate text-[10px] font-normal sm:block ${
+                  selected ? "text-ink/70" : "text-muted"
+                }`}
+              >
                 {tab.caption}
               </span>
-              {tab.key === "live" && activeRunId ? (
-                <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />
+              {selected ? (
+                <span
+                  aria-hidden="true"
+                  className="mt-1.5 block h-0.5 w-8 rounded-full bg-accent"
+                />
               ) : null}
             </button>
           );

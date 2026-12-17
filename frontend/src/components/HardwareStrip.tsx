@@ -15,6 +15,7 @@ import {
   Meter,
   Metric,
   Pill,
+  Spinner,
   StatusDot,
   focusRing,
 } from "./ui";
@@ -250,16 +251,31 @@ export default function HardwareStrip({
             <h3 className="text-[10px] font-semibold tracking-wider text-muted uppercase">
               Memory Lock / Residency
             </h3>
-            <Pill tone={isClean ? "good" : "warn"}>
-              {isClean
-                ? "Clean (0 loaded)"
-                : unreachableProviders.length > 0 && loaded.length === 0
-                  ? `Unreachable (${unreachableProviders.join(", ")})`
-                  : `${loaded.length} loaded`}
-            </Pill>
+            {unloading ? (
+              <Pill tone="warn">
+                <Spinner />
+                Unloading…
+              </Pill>
+            ) : (
+              <Pill tone={isClean ? "good" : "warn"}>
+                {isClean
+                  ? "Clean (0 loaded)"
+                  : unreachableProviders.length > 0 && loaded.length === 0
+                    ? `Unreachable (${unreachableProviders.join(", ")})`
+                    : `${loaded.length} loaded`}
+              </Pill>
+            )}
           </div>
           <div className="mt-2 flex min-h-9 flex-wrap items-center gap-1.5">
-            {loaded.length === 0 ? (
+            {unloading ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-2 text-xs text-warning"
+              >
+                <Spinner />
+                Releasing resident models and verifying clean memory…
+              </span>
+            ) : loaded.length === 0 ? (
               <span className="text-xs text-muted">
                 {unreachableProviders.length > 0
                   ? "Provider unreachable; memory residency cannot be verified."
@@ -285,7 +301,7 @@ export default function HardwareStrip({
               busy={unloading}
               aria-label="Unload all models from memory"
             >
-              Unload All Models
+              {unloading ? "Unloading All Models…" : "Unload All Models"}
             </Button>
           </div>
         </div>

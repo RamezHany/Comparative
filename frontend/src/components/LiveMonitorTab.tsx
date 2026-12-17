@@ -25,7 +25,9 @@ import {
   EmptyState,
   ErrorNote,
   Meter,
+  Metric,
   Pill,
+  Spinner,
   StatusDot,
   focusRing,
 } from "./ui";
@@ -188,6 +190,13 @@ export default function LiveMonitorTab({
   } | null>(hydrated.model);
   const [totalTasks, setTotalTasks] = useState(0);
   const [terminal, setTerminal] = useState(hydrated.terminal);
+  const [currentTask, setCurrentTask] = useState<{
+    id: string;
+    title: string;
+    modelId: string;
+  } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
   const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
   const [error, setError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
@@ -292,6 +301,13 @@ export default function LiveMonitorTab({
             break;
           case "task_started":
             setPhaseIndex(2);
+            if (event.data.task_id) {
+              setCurrentTask({
+                id: event.data.task_id,
+                title: event.data.title ?? event.data.task_id,
+                modelId: event.data.model_id ?? "",
+              });
+            }
             if (event.data.task_id && event.data.title) {
               setTaskTitles((previous) => ({
                 ...previous,
@@ -301,6 +317,7 @@ export default function LiveMonitorTab({
             break;
           case "task_completed": {
             setPhaseIndex(2);
+            setCurrentTask(null);
             const taskId = event.data.task_id ?? "task";
             const dedupeKey = taskKey(event.data.model_id ?? "", taskId);
             if (!seenTasks.current.has(dedupeKey)) {
@@ -323,15 +340,18 @@ export default function LiveMonitorTab({
           }
           case "model_unloading":
           case "model_error":
+            setCurrentTask(null);
             setPhaseIndex(3);
             break;
           case "model_unloaded":
+            setCurrentTask(null);
             setPhaseIndex(3);
             if (event.data.clean) setCurrentModel(null);
             break;
           case "run_completed":
           case "run_failed":
           case "run_cancelled":
+            setCurrentTask(null);
             if (
               event.event === "run_completed" &&
               typeof event.data.summary?.tasks_total === "number"
@@ -340,6 +360,7 @@ export default function LiveMonitorTab({
             }
             setPhaseIndex(4);
             setTerminal(true);
+            setCancelling(false);
             setConnection("idle");
             refreshRuns();
             closeStream?.();
@@ -363,7 +384,59 @@ export default function LiveMonitorTab({
     if (element) element.scrollTop = element.scrollHeight;
   }, [events.length]);
 
+  // Live elapsed timer + polling fallback so the Live Monitor stays responsive
+  // even if the SSE proxy closes cleanly between events.
+  useEffect(() => {
+    if (!watchId || terminal) return;
+    const ticker = setInterval(() => {
+      setElapsedSec((previous) => previous + 1);
+    }, 1000);
+    const poller = setInterval(() => {
+      void getRunDetail(watchId)
+        .then((detail) => {
+          if (detail.task_results.length > 0) {
+            setTaskCards((previous) => {
+              const next = [...previous];
+              detail.task_results.forEach((row, index) => {
+                const key = taskKey(row.model_id, row.task_id);
+                if (!seenTasks.current.has(key)) {
+                  seenTasks.current.add(key);
+                  next.push(taskCardFromRow(row, index));
+                }
+              });
+              return next;
+            });
+          }
+          if (detail.status !== "running") {
+            setCurrentTask(null);
+            setCurrentModel(null);
+            setPhaseIndex(4);
+            setTerminal(true);
+            setCancelling(false);
+            setConnection("idle");
+            refreshRuns();
+          }
+        })
+        .catch(() => {
+          // Wait for the next poll interval.
+        });
+    }, 3000);
+    return () => {
+      clearInterval(ticker);
+      clearInterval(poller);
+    };
+  }, [watchId, terminal, refreshRuns]);
+
   const completedCount = taskCards.length;
+  const passedCount = useMemo(
+    () => taskCards.filter((card) => card.passed).length,
+    [taskCards],
+  );
+  const averageScore = useMemo(() => {
+    if (taskCards.length === 0) return null;
+    const sum = taskCards.reduce((total, card) => total + card.score, 0);
+    return sum / taskCards.length;
+  }, [taskCards]);
   const progress = totalTasks > 0 ? Math.min(100, (completedCount / totalTasks) * 100) : 0;
 
   const activeRun = useMemo(
@@ -375,11 +448,13 @@ export default function LiveMonitorTab({
   const handleCancel = async () => {
     if (!watchId) return;
     setError(null);
+    setCancelling(true);
     try {
       const result = await cancelRun(watchId);
       setCancelMessage(result.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cancellation request failed.");
+      setCancelling(false);
     }
   };
 
@@ -411,9 +486,10 @@ export default function LiveMonitorTab({
                 variant="danger"
                 size="sm"
                 onClick={() => void handleCancel()}
+                busy={cancelling}
                 disabled={!isCancellable}
               >
-                Cancel Run
+                {cancelling ? "Cancelling…" : "Cancel Run"}
               </Button>
             </div>
           }
@@ -441,15 +517,44 @@ export default function LiveMonitorTab({
           </select>
           {activeRun ? (
             <>
-              <Pill tone={activeRun.status === "running" ? "warn" : "neutral"}>
+              <Pill tone={activeRun.status === "running" ? "warn" : activeRun.status === "completed" ? "good" : "neutral"}>
+                {activeRun.status === "running" ? <Spinner /> : null}
                 {activeRun.status}
               </Pill>
+              <Pill tone={activeRun.execution_provider === "unsloth" ? "warn" : "neutral"}>
+                runtime: {activeRun.execution_provider ?? "native"}
+              </Pill>
               <span className="font-mono text-[11px] text-muted">
-                mode: {activeRun.mode} · runtime: {activeRun.execution_provider ?? "native"} · models: {activeRun.selected_models.length}
+                mode: {activeRun.mode} · models: {activeRun.selected_models.length}
               </span>
             </>
           ) : null}
         </div>
+
+        {watchId ? (
+          <div className="grid grid-cols-2 gap-4 border-b border-line bg-elevated/25 px-4 py-2.5 sm:grid-cols-4">
+            <Metric
+              label="Active timer"
+              value={terminal ? "Done" : `${Math.floor(elapsedSec / 60)}m ${String(elapsedSec % 60).padStart(2, "0")}s`}
+              tone={terminal ? "good" : "neutral"}
+            />
+            <Metric
+              label="Tasks completed"
+              value={`${completedCount} / ${totalTasks || "–"}`}
+            />
+            <Metric
+              label="Passed"
+              value={`${passedCount} / ${completedCount || 0}`}
+              tone={passedCount > 0 ? "good" : "neutral"}
+            />
+            <Metric
+              label="Average score"
+              value={averageScore !== null ? num(averageScore, 1) : "–"}
+              unit={averageScore !== null ? "/ 100" : undefined}
+              tone={averageScore !== null && averageScore >= 60 ? "good" : "neutral"}
+            />
+          </div>
+        ) : null}
 
         {error ? (
           <div className="px-4 pt-3">
@@ -508,7 +613,12 @@ export default function LiveMonitorTab({
                           ? "active"
                           : "pending";
                     return (
-                      <li key={phase} className="flex items-center gap-2 text-xs">
+                      <li
+                        key={phase}
+                        className={`flex items-center gap-2 rounded-md px-2 py-1 text-xs transition-colors ${
+                          state === "active" ? "border border-accent/30 bg-accent/10" : ""
+                        }`}
+                      >
                         <span
                           className={`flex size-5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] ${
                             state === "active"
@@ -518,9 +628,9 @@ export default function LiveMonitorTab({
                                 : "border-line text-muted"
                           }`}
                         >
-                          {state === "done" ? "✓" : index + 1}
+                          {state === "done" ? "✓" : state === "active" && !terminal ? <Spinner /> : index + 1}
                         </span>
-                        <span className={state === "pending" ? "text-muted" : "text-ink"}>
+                        <span className={state === "pending" ? "text-muted" : "font-medium text-ink"}>
                           {phase}
                         </span>
                       </li>
@@ -557,6 +667,31 @@ export default function LiveMonitorTab({
               <p className="mt-2 font-mono text-[11px] text-muted tabular-nums">
                 {totalTasks > 0 ? percent(progress) : "Awaiting run configuration"}
               </p>
+              {!terminal ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-3 flex items-start gap-2.5 rounded-md border border-accent/30 bg-accent/10 px-3 py-2 text-xs"
+                >
+                  <Spinner />
+                  <div className="min-w-0">
+                    <p className="font-medium text-ink">
+                      {currentTask
+                        ? `Running task: ${currentTask.title}`
+                        : phaseIndex === 1
+                          ? `Loading ${currentModel?.name ?? "model"} into memory…`
+                          : phaseIndex === 3
+                            ? `Releasing ${currentModel?.name ?? "model"} from memory…`
+                            : "Preparing sequential execution…"}
+                    </p>
+                    {currentModel ? (
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-muted">
+                        {currentModel.provider ?? "provider"} · {currentModel.name}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
                 Strict sequential execution means no two models share memory. A load request
                 first unloads every resident model and verifies the lock is clean.
@@ -569,11 +704,14 @@ export default function LiveMonitorTab({
               </h3>
               <div
                 ref={feedRef}
-                className="mt-2 h-56 overflow-y-auto rounded-md border border-line bg-canvas p-2 font-mono text-[10px] leading-relaxed"
+                className="mt-2 h-64 overflow-y-auto rounded-md border border-line bg-canvas p-2 font-mono text-[10px] leading-relaxed"
                 aria-live="polite"
               >
                 {events.length === 0 ? (
-                  <p className="text-muted">Waiting for events…</p>
+                  <p className="inline-flex items-center gap-2 text-muted">
+                    {!terminal ? <Spinner /> : null}
+                    Waiting for events…
+                  </p>
                 ) : (
                   events.map((event, index) => (
                     <div key={`${event.timestamp}-${index}`} className="flex gap-2 border-b border-line/60 py-1 last:border-0">

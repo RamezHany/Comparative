@@ -26,6 +26,7 @@ import {
   EmptyState,
   ErrorNote,
   Pill,
+  Spinner,
   StatusDot,
   focusRing,
 } from "./ui";
@@ -328,6 +329,20 @@ export default function ModelsTab({
             })}
           </ul>
         ) : null}
+        {modelAction ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 mb-3 flex items-center gap-2 rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-ink"
+          >
+            <Spinner />
+            <span>
+              {modelAction.endsWith(":load")
+                ? `Loading ${llmModels.find((m) => `${m.id}:load` === modelAction)?.display_name ?? "model"} into inference memory…`
+                : `Unloading ${llmModels.find((m) => `${m.id}:unload` === modelAction)?.display_name ?? "model"} and verifying clean memory…`}
+            </span>
+          </div>
+        ) : null}
         {error ? (
           <div className="px-4 pb-3">
             <ErrorNote message={error} />
@@ -416,14 +431,18 @@ export default function ModelsTab({
           </span>
         </div>
 
-        {visibleModels.length === 0 ? (
+        {data === null ? (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-2.5 px-6 py-12 text-xs text-muted"
+          >
+            <Spinner />
+            <span>Discovering live models from Ollama, LM Studio, and Unsloth Studio…</span>
+          </div>
+        ) : visibleModels.length === 0 ? (
           <EmptyState
             title="No models available"
-            message={
-              data
-                ? "No discovered LLM models match the current filters. Refresh discovery after downloading a model."
-                : "Discovery has not returned a response yet. Check the backend connection banner above."
-            }
+            message="No discovered LLM models match the current filters. Refresh discovery after downloading a model."
           />
         ) : (
           <ul className="grid grid-cols-1 gap-px bg-line lg:grid-cols-2 2xl:grid-cols-3">
@@ -431,8 +450,14 @@ export default function ModelsTab({
               const isSelected = selected.has(model.id);
               const loadingThis = modelAction === `${model.id}:load`;
               const unloadingThis = modelAction === `${model.id}:unload`;
+              const busyThis = loadingThis || unloadingThis;
               return (
-                <li key={model.id} className="bg-surface px-4 py-3">
+                <li
+                  key={model.id}
+                  className={`px-4 py-3 transition-colors ${
+                    busyThis ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : "bg-surface"
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <input
                       type="checkbox"
@@ -454,7 +479,19 @@ export default function ModelsTab({
                             System 1 · Decision
                           </Pill>
                         ) : null}
-                        {model.is_loaded ? <Pill tone="warn">Loaded</Pill> : null}
+                        {loadingThis ? (
+                          <Pill tone="warn">
+                            <Spinner />
+                            Loading…
+                          </Pill>
+                        ) : unloadingThis ? (
+                          <Pill tone="warn">
+                            <Spinner />
+                            Unloading…
+                          </Pill>
+                        ) : model.is_loaded ? (
+                          <Pill tone="warn">Loaded</Pill>
+                        ) : null}
                       </div>
                       <p className="mt-1 truncate font-mono text-[11px] text-muted" title={model.model_key}>
                         {model.model_key}
@@ -499,7 +536,7 @@ export default function ModelsTab({
                           busy={loadingThis}
                           onClick={() => void handleModelAction(model, "load")}
                         >
-                          Load
+                          {loadingThis ? "Loading…" : "Load"}
                         </Button>
                         <Button
                           size="sm"
@@ -508,7 +545,7 @@ export default function ModelsTab({
                           busy={unloadingThis}
                           onClick={() => void handleModelAction(model, "unload")}
                         >
-                          Unload
+                          {unloadingThis ? "Unloading…" : "Unload"}
                         </Button>
                         {model.capabilities.length > 0 ? (
                           <span className="truncate font-mono text-[10px] text-muted" title={model.capabilities.join(", ")}>
