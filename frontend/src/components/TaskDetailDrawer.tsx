@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { num, parseJson, percent, timestamp, duration } from "../lib/format";
 import type { TaskResultRow, ToolCallTrace } from "../lib/types";
@@ -67,6 +67,7 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
   const dialogRef = useRef<HTMLElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
@@ -114,6 +115,13 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
 
   const breakdown = parseJson<Record<string, unknown>>(row.score_breakdown_json);
   const trace = parseJson<ToolCallTrace[]>(row.tool_trace_json) ?? [];
+
+  const copyText = (field: string, value: string) => {
+    void navigator.clipboard.writeText(value).then(() => {
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((current) => (current === field ? null : current)), 2000);
+    });
+  };
 
   const content = (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -184,6 +192,71 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
           </section>
 
           <section>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold tracking-wide text-ink uppercase">
+                Task Prompt & Instructions
+              </h3>
+              {row.user_prompt ? (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    copyText(
+                      "prompt",
+                      `[SYSTEM PROMPT]\n${row.system_prompt ?? ""}\n\n[USER PROMPT]\n${row.user_prompt ?? ""}`,
+                    )
+                  }
+                >
+                  {copiedField === "prompt" ? "Copied Prompt" : "Copy Prompts"}
+                </Button>
+              ) : null}
+            </div>
+            {row.system_prompt || row.user_prompt ? (
+              <div className="mt-2 space-y-3">
+                {row.system_prompt ? (
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                      System Prompt
+                    </p>
+                    <pre className="mt-1 max-h-40 overflow-auto rounded-md border border-line bg-canvas p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink/85">
+                      {row.system_prompt}
+                    </pre>
+                  </div>
+                ) : null}
+                {row.user_prompt ? (
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">
+                      User Prompt / Task Input
+                    </p>
+                    <pre className="mt-1 max-h-72 overflow-auto rounded-md border border-line bg-canvas p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink/85">
+                      {row.user_prompt}
+                    </pre>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-muted">
+                Prompt text is unavailable for this task.
+              </p>
+            )}
+          </section>
+
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold tracking-wide text-ink uppercase">
+                Model Answer (Raw Output)
+              </h3>
+              {row.raw_output ? (
+                <Button size="sm" onClick={() => copyText("answer", row.raw_output ?? "")}>
+                  {copiedField === "answer" ? "Copied Answer" : "Copy Answer"}
+                </Button>
+              ) : null}
+            </div>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-md border border-line bg-canvas p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink/85">
+              {row.raw_output || "No output was recorded for this task."}
+            </pre>
+          </section>
+
+          <section>
             <h3 className="text-xs font-semibold tracking-wide text-ink uppercase">
               Score breakdown criteria
             </h3>
@@ -235,15 +308,6 @@ export default function TaskDetailDrawer({ row, onClose }: TaskDetailDrawerProps
                 This task did not require tools, so no call trace was recorded.
               </p>
             )}
-          </section>
-
-          <section>
-            <h3 className="text-xs font-semibold tracking-wide text-ink uppercase">
-              Raw model output
-            </h3>
-            <pre className="mt-2 max-h-80 overflow-auto rounded-md border border-line bg-canvas p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-ink/85">
-              {row.raw_output || "No output was recorded for this task."}
-            </pre>
           </section>
         </div>
 

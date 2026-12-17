@@ -206,6 +206,8 @@ export interface TaskResultRow {
   peak_vram_mb: number | null;
   avg_cpu_percent: number | null;
   avg_gpu_util_percent: number | null;
+  system_prompt?: string | null;
+  user_prompt?: string | null;
   raw_output: string | null;
   tool_trace_json: string | ToolCallTrace[] | null;
   score_breakdown_json: string | Record<string, unknown> | null;

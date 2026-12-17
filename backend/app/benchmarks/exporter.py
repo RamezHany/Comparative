@@ -282,7 +282,8 @@ def _fmt_num(value: Any, digits: int = 2, suffix: str = "") -> str:
     return f"{rendered}{suffix}"
 
 
-def _task_prompts(task_id: str) -> tuple[str, str]:
+def task_prompts(task_id: str) -> tuple[str, str]:
+    """Return the exact (system_prompt, user_prompt) pair for a benchmark task."""
     try:
         task = get_task(task_id)
     except KeyError:
@@ -297,6 +298,21 @@ def _task_prompts(task_id: str) -> tuple[str, str]:
     sys_prompt = _SYSTEM_TOOL_PROMPT if task.uses_tools else _SYSTEM_STANDARD_PROMPT
     user_prompt = task.prompt + (f"\n\nFIXTURE:\n{task.fixture}" if task.fixture else "")
     return sys_prompt, user_prompt
+
+
+_task_prompts = task_prompts
+
+
+def enrich_task_prompts(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Attach verbatim system_prompt and user_prompt fields onto stored task rows."""
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        sys_prompt, user_prompt = task_prompts(str(item.get("task_id") or ""))
+        item.setdefault("system_prompt", sys_prompt)
+        item.setdefault("user_prompt", user_prompt)
+        enriched.append(item)
+    return enriched
 
 
 def export_run_ai_review(
@@ -401,7 +417,7 @@ def export_run_ai_review(
             prev_finished_at = finished_dt
 
         tel = telemetry_map.get((model_id, task_id), {})
-        sys_prompt, user_prompt = _task_prompts(task_id)
+        sys_prompt, user_prompt = task_prompts(task_id)
 
         lines.extend(
             [

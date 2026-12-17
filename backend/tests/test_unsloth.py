@@ -738,5 +738,142 @@ def test_export_run_ai_review_contains_prompts_timings_telemetry_and_scores(
         assert "NVIDIA GeForce RTX 3050 6GB Laptop GPU" in resp.text
 
 
+@pytest.mark.asyncio
+async def test_run_tool_task_preserves_prior_turn_text_when_final_turn_empty(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from app.benchmarks.suites import get_task
+
+    database = Database(tmp_path / "tool_text.db")
+    await database.init_db()
+    runner = BenchmarkRunner(database=database)
+    base_task = get_task("seo_mcp_audit")
+    assert base_task is not None
+    task = replace(base_task, max_turns=2)
+    model = DiscoveredModel(
+        id="unsloth:gemma-4-E4B-it-GGUF",
+        model_key="gemma-4-E4B-it-GGUF",
+        display_name="gemma-4-E4B-it-GGUF",
+        provider="unsloth",
+        model_type="llm",
+    )
+    turns = iter(
+        [
+            InferenceResult(
+                text="Initial diagnosis from audit.",
+                tool_calls=[
+                    {
+                        "name": "seo_get_page_audit",
+                        "arguments": {"url": "/pricing"},
+                    }
+                ],
+            ),
+            InferenceResult(
+                text="   ",
+                tool_calls=[
+                    {
+                        "name": "seo_check_core_web_vitals",
+                        "arguments": {"url": "/pricing"},
+                    }
+                ],
+            ),
+        ]
+    )
+
+    class _FakeInference:
+        async def stream(
+            self,
+            _model: DiscoveredModel,
+            _messages: list[dict[str, Any]],
+            _tools: list[dict[str, Any]] | None = None,
+        ) -> InferenceResult:
+            return next(turns)
+
+    runner.inference = _FakeInference()  # type: ignore[assignment]
+    output, trace, _, _ = await runner._run_tool_task(model, task)
+    assert output == "Initial diagnosis from audit."
+    assert len(trace) == 2
+
+
+def test_run_detail_includes_prompts_and_raw_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    db_path = tmp_path / "run_detail_prompts.db"
+    database = Database(db_path)
+
+    async def _seed() -> None:
+        await database.init_db()
+        await database.create_run(
+            run_id="run-prompts-1",
+            created_at="2026-12-17T18:00:00+02:00",
+            status="completed",
+            mode="quick",
+            execution_provider="unsloth",
+            session_name="Prompt Inspector Test",
+            selected_models_json='["unsloth:gemma-4-E4B-it-GGUF"]',
+            selected_suites_json='["coding"]',
+            selected_tasks_json='["coding_bug_fix"]',
+            summary_json='{"average_score": 90.0}',
+            worker_id="worker-1",
+            error=None,
+        )
+        await database.update_run(
+            "run-prompts-1",
+            finished_at="2026-12-17T18:01:00+02:00",
+        )
+        await database.insert_task_result(
+            {
+                "run_id": "run-prompts-1",
+                "model_id": "unsloth:gemma-4-E4B-it-GGUF",
+                "provider": "unsloth",
+                "model_key": "gemma-4-E4B-it-GGUF",
+                "suite_id": "coding",
+                "task_id": "coding_bug_fix",
+                "task_title": "Thread-safe sliding window rate limiter bug fix",
+                "category": "coding",
+                "status": "completed",
+                "score": 90.0,
+                "max_score": 100.0,
+                "passed": 1,
+                "load_time_ms": 100.0,
+                "ttft_ms": 200.0,
+                "duration_ms": 1200.0,
+                "prompt_tokens": 120,
+                "completion_tokens": 80,
+                "total_tokens": 200,
+                "tokens_per_sec": 66.0,
+                "peak_ram_mb": 4000.0,
+                "peak_vram_mb": 2000.0,
+                "avg_cpu_percent": 15.0,
+                "avg_gpu_util_percent": 40.0,
+                "raw_output": "def allow(self, key: str) -> bool: ...",
+                "tool_trace_json": "[]",
+                "score_breakdown_json": '{"correctness": 90}',
+                "error": None,
+                "created_at": "2026-12-17T18:01:00+02:00",
+            }
+        )
+
+    asyncio.run(_seed())
+    reopened = Database(db_path)
+    local_runner = BenchmarkRunner(database=reopened)
+    monkeypatch.setattr(routes, "benchmark_runner", local_runner)
+    monkeypatch.setattr(settings, "auth_password", "")
+
+    with TestClient(app_main.app) as client:
+        resp = client.get("/api/benchmarks/runs/run-prompts-1")
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert len(payload["task_results"]) == 1
+        item = payload["task_results"][0]
+        assert "You are a careful engineer." in item["system_prompt"]
+        assert "SlidingWindowRateLimiter" in item["user_prompt"]
+        assert item["raw_output"] == "def allow(self, key: str) -> bool: ..."
+
+
 async def _async_val(value: Any) -> Any:
     return value

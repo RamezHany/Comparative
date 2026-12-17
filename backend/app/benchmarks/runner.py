@@ -17,6 +17,7 @@ import httpx
 
 from app.benchmarks.advisor import build_report
 from app.benchmarks.evaluator import evaluate
+from app.benchmarks.exporter import enrich_task_prompts
 from app.benchmarks.mcp_tools import ToolEnvironment, build_environment
 from app.benchmarks.suites import SUITES, BenchmarkTask, all_tasks, select_tasks
 from app.config import settings
@@ -791,7 +792,9 @@ class BenchmarkRunner:
                 }
             )
             messages.extend(tool_messages)
-        return final_text, trace, environment, results
+        text_fallback = "\n\n".join(r.text for r in results if r.text.strip())
+        resolved_text = final_text if final_text.strip() else text_fallback
+        return resolved_text, trace, environment, results
 
     async def get_run(self, run_id: str) -> dict[str, Any] | None:
         return await self.database.get_run(run_id)
@@ -800,12 +803,13 @@ class BenchmarkRunner:
         return await self.database.list_runs(limit)
 
     async def get_task_results(self, run_id: str) -> list[dict[str, Any]]:
-        return await self.database.get_run_task_results(run_id)
+        rows = await self.database.get_run_task_results(run_id)
+        return enrich_task_prompts(rows)
 
     async def _run_detail(self, row: dict[str, Any]) -> BenchmarkRunDetail:
         """Build the full detail payload for a stored run row."""
         summary = BenchmarkRunSummary.from_row(row)
-        results = await self.database.get_run_task_results(summary.id)
+        results = await self.get_task_results(summary.id)
         return BenchmarkRunDetail(
             **summary.model_dump(),
             task_results=results,

@@ -34,6 +34,7 @@ import {
   StatusDot,
   focusRing,
 } from "./ui";
+import TaskDetailDrawer from "./TaskDetailDrawer";
 
 interface LiveMonitorTabProps {
   runId: string | null;
@@ -201,6 +202,9 @@ export default function LiveMonitorTab({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [copiedAiReview, setCopiedAiReview] = useState(false);
+  const [taskRowsByKey, setTaskRowsByKey] = useState<Record<string, TaskResultRow>>({});
+  const [inspectedTask, setInspectedTask] = useState<TaskResultRow | null>(null);
+  const [inspectingKey, setInspectingKey] = useState<string | null>(null);
   const [connection, setConnection] = useState<"idle" | "live" | "lost">("idle");
   const [error, setError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
@@ -268,6 +272,11 @@ export default function LiveMonitorTab({
       const completedRows = runDetail?.task_results ?? [];
       if (completedRows.length > 0) {
         setTaskCards(completedRows.map(taskCardFromRow));
+        setTaskRowsByKey(
+          Object.fromEntries(
+            completedRows.map((row) => [taskKey(row.model_id, row.task_id), row]),
+          ),
+        );
         seenTasks.current = new Set(
           completedRows.map((row) => taskKey(row.model_id, row.task_id)),
         );
@@ -370,6 +379,13 @@ export default function LiveMonitorTab({
             void getRunDetail(runId)
               .then((detail) => {
                 if (detail.task_results.length > 0) {
+                  setTaskRowsByKey((previous) => {
+                    const next = { ...previous };
+                    for (const row of detail.task_results) {
+                      next[taskKey(row.model_id, row.task_id)] = row;
+                    }
+                    return next;
+                  });
                   setTaskCards((previous) => {
                     const next = [...previous];
                     detail.task_results.forEach((row, index) => {
@@ -443,6 +459,13 @@ export default function LiveMonitorTab({
           if (!detail) return;
           if (detail.task_results.length > 0) {
             setPhaseIndex((prev) => (prev < 2 ? 2 : prev));
+            setTaskRowsByKey((previous) => {
+              const next = { ...previous };
+              for (const row of detail.task_results) {
+                next[taskKey(row.model_id, row.task_id)] = row;
+              }
+              return next;
+            });
             setTaskCards((previous) => {
               const next = [...previous];
               detail.task_results.forEach((row, index) => {
@@ -508,6 +531,34 @@ export default function LiveMonitorTab({
 
   const chooseRun = (value: string) => {
     onRunIdChange(value || null);
+  };
+
+  const handleInspectTask = async (card: TaskCardData) => {
+    const key = taskKey(card.modelId, card.taskId);
+    const cached = taskRowsByKey[key];
+    if (cached) {
+      setInspectedTask(cached);
+      return;
+    }
+    if (!watchId) return;
+    setInspectingKey(key);
+    try {
+      const detail = await getRunDetail(watchId);
+      const map: Record<string, TaskResultRow> = {};
+      for (const row of detail.task_results) {
+        map[taskKey(row.model_id, row.task_id)] = row;
+      }
+      setTaskRowsByKey((previous) => ({ ...previous, ...map }));
+      if (map[key]) {
+        setInspectedTask(map[key]);
+      } else {
+        setError(`Task result for ${card.taskId} is not stored yet.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load task details.");
+    } finally {
+      setInspectingKey(null);
+    }
   };
 
   return (
@@ -853,11 +904,23 @@ export default function LiveMonitorTab({
                 {card.error ? (
                   <p className="mt-2 text-[10px] leading-relaxed text-negative">{card.error}</p>
                 ) : null}
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    size="sm"
+                    onClick={() => void handleInspectTask(card)}
+                    disabled={inspectingKey === taskKey(card.modelId, card.taskId)}
+                  >
+                    {inspectingKey === taskKey(card.modelId, card.taskId)
+                      ? "Loading..."
+                      : "Inspect prompt & answer"}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
         </Card>
       ) : null}
+      <TaskDetailDrawer row={inspectedTask} onClose={() => setInspectedTask(null)} />
     </div>
   );
 }
