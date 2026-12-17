@@ -4,6 +4,29 @@ All notable changes to **AI Local Bench** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **Unsloth Studio Provider & Unified Execution Runtime Selector** ([#186](https://github.com/RamezHany/ai-local-bench/pull/186)):
+  - Added live discovery, lifecycle load/unload, and streaming inference for **Unsloth Studio** (`BENCH_UNSLOTH_BASE_URL`, `BENCH_UNSLOTH_API_KEY`, `BENCH_UNSLOTH_CLI_PATH`), including local `ref:` handle resolution via `/api/hub/local`, GGUF quantization variant matching, active chat model ID resolution, and skipping redundant reloads when the requested model is already exclusively resident.
+  - Added `execution_provider` (`native` / `unsloth`) so selected Ollama and LM Studio models can be benchmarked natively or routed through Unsloth Studio.
+- **Frontier LLM AI Review Export** (`GET /api/benchmarks/runs/{run_id}/export-ai-review`):
+  - Generates a forensic Markdown prompt packet (`ai-review-run-<run_id>.md`) and one-click copy action containing host hardware specs, verbatim system/user prompts, TTFT/decode/inter-task gap timings, token throughput, telemetry sample ranges, tool traces, score breakdowns, and raw outputs.
+- **Named Timestamped Sessions & Full Prompt/Answer Inspector**:
+  - Added optional `session_name` support stamped with local date & time, plus full task prompt and model answer inspection inside the Run History / Task Detail inspector.
+- **Docker Compose & POSIX Launcher** ([#169](https://github.com/RamezHany/ai-local-bench/pull/169), [#187](https://github.com/RamezHany/ai-local-bench/issues/187)):
+  - Added `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `.dockerignore` files, and cross-platform `./start.sh` alongside `.\start.ps1`.
+- **GitHub Actions CI & Pages Hardening** ([#152](https://github.com/RamezHany/ai-local-bench/pull/152), [#165](https://github.com/RamezHany/ai-local-bench/pull/165), [#166](https://github.com/RamezHany/ai-local-bench/pull/166)):
+  - Added CI gates for backend pytest and frontend lint, typecheck, and build; completed SEO metadata, structured data, FAQ, and crawler files on the GitHub Pages landing site.
+
+### Fixed
+- **Security & Lifecycle Hardening** ([#157](https://github.com/RamezHany/ai-local-bench/pull/157), [#158](https://github.com/RamezHany/ai-local-bench/pull/158), [#160](https://github.com/RamezHany/ai-local-bench/pull/160), [#163](https://github.com/RamezHany/ai-local-bench/pull/163), [#164](https://github.com/RamezHany/ai-local-bench/pull/164), [#176](https://github.com/RamezHany/ai-local-bench/pull/176), [#187](https://github.com/RamezHany/ai-local-bench/issues/187)):
+  - Enforced strong `BENCH_AUTH_SECRET` validation, CSRF/cookie/session hardening, CLI path/key validation, timed-out subprocess termination, CSV/error output sanitization, serialized shared lifecycle locking, fail-closed offline provider handling, and graceful handling when the `lms` CLI is absent with zero resident LM Studio models.
+- **Backend Reliability, Scoring & Telemetry** ([#167](https://github.com/RamezHany/ai-local-bench/pull/167), [#168](https://github.com/RamezHany/ai-local-bench/pull/168), [#170](https://github.com/RamezHany/ai-local-bench/pull/170), [#171](https://github.com/RamezHany/ai-local-bench/pull/171), [#174](https://github.com/RamezHany/ai-local-bench/pull/174), [#175](https://github.com/RamezHany/ai-local-bench/pull/175), [#178](https://github.com/RamezHany/ai-local-bench/pull/178)):
+  - Fixed discovery loaded state and HTTP fallback metadata, non-blocking hardware sampling with multi-backend GPU telemetry, WAL SQLite writes, relative `BENCH_DB_PATH` resolution, TTL validation, deterministic provider fallbacks, SSE keepalives, and benchmark scoring integrity.
+- **Dashboard UX, Accessibility & Strict Typing** ([#159](https://github.com/RamezHany/ai-local-bench/pull/159), [#161](https://github.com/RamezHany/ai-local-bench/pull/161), [#162](https://github.com/RamezHany/ai-local-bench/pull/162), [#172](https://github.com/RamezHany/ai-local-bench/pull/172), [#177](https://github.com/RamezHany/ai-local-bench/pull/177), [#179](https://github.com/RamezHany/ai-local-bench/pull/179), [#180](https://github.com/RamezHany/ai-local-bench/pull/180)):
+  - Fixed tab/modal accessibility, comparison bars, Model Finder contracts and install state, per-model load/unload loaders, run-end detail sync, responsive header wrapping, and strict TypeScript/Python cleanup.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added
@@ -34,5 +57,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Live CPU, RAM, and NVIDIA GPU (`psutil` + `nvidia-smi`) telemetry, SSE streaming, `"When to Use Each Model"` advisor, UTF-8 CSV exports, `.env` login protection, closed-tab active run recovery (`run_events`), and `/api/finder/*` Hardware-Fit Model Recommender & GGUF Finder ([#2](https://github.com/RamezHany/ai-local-bench/pull/2), [#8](https://github.com/RamezHany/ai-local-bench/pull/8), [#9](https://github.com/RamezHany/ai-local-bench/pull/9), [#10](https://github.com/RamezHany/ai-local-bench/pull/10)).
 - Open-source documentation (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/*`) and static GitHub Pages landing site (`landing/`) with deployment workflow ([#7](https://github.com/RamezHany/ai-local-bench/pull/7), [#16](https://github.com/RamezHany/ai-local-bench/pull/16), [#18](https://github.com/RamezHany/ai-local-bench/pull/18)).
 
+[1.2.0]: https://github.com/RamezHany/ai-local-bench/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/RamezHany/ai-local-bench/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/RamezHany/ai-local-bench/releases/tag/v1.0.0

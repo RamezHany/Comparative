@@ -33,13 +33,13 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 
 ## Frequently Asked Questions
 
-**What is AI Local Bench?** AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama and LM Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards and per-task traces.
+**What is AI Local Bench?** AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama, LM Studio, and Unsloth Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards, per-task traces, CSV exports, and Frontier LLM AI Review packets.
 
 **Who is it for?** It is for developers and researchers who want reproducible comparisons of models they can run on their own hardware, without sending prompts or results to a cloud service.
 
 **How do I start a benchmark?** Start the backend and dashboard with the launcher described in [Quick Start](#quick-start), open `http://127.0.0.1:3000`, select models and suites on the Benchmark & Models tab, and start the run. The live monitor shows progress and replays it if you close the tab.
 
-**How does it prevent two models from sharing memory?** The runner unloads every model from Ollama and LM Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model.
+**How does it prevent two models from sharing memory?** The runner unloads every resident model across Ollama, LM Studio, and Unsloth Studio, verifies that the lifecycle state is clean, loads exactly one model (reusing it when already exclusively loaded), runs its tasks, then unloads it again before moving to the next model.
 
 **How do I know whether a model will fit my hardware?** Use the Model Finder tab or the [landing-page estimator](https://ramezhany.github.io/ai-local-bench/#estimator). The finder reads live CPU, RAM and GPU data; CPU-only budgets use 60% of available RAM so headroom remains.
 
@@ -55,7 +55,7 @@ Live GitHub Pages landing page: [ramezhany.github.io/ai-local-bench](https://ram
 
 | Tool | Primary scope | Live provider discovery | Strict memory lifecycle | Live telemetry | "When to use" advisor | Platform support |
 | --- | --- | --- | --- | --- | --- | --- |
-| [AI Local Bench](https://github.com/RamezHany/ai-local-bench) | Fixed local LLM + System 1 suites, leaderboards and run traces | Yes — Ollama and LM Studio queried at run time | Yes — unload, verify clean, load one model | Yes — CPU, RAM, NVIDIA GPU sampled per task | Yes — grounded in stored results | Windows, Linux, macOS |
+| [AI Local Bench](https://github.com/RamezHany/ai-local-bench) | Fixed local LLM + System 1 suites, leaderboards and run traces | Yes — Ollama, LM Studio, and Unsloth Studio queried at run time | Yes — unload, verify clean, load one model | Yes — CPU, RAM, NVIDIA GPU sampled per task | Yes — grounded in stored results | Windows, Linux, macOS, Docker |
 | [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) | Broad academic task suites for Hugging Face models | No — models are configured by path or name | Not part of the harness | No | No | Cross-platform (Python) |
 | [llama-bench](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench) | Token throughput and perplexity for GGUF models | No — a model path is supplied | Manual — one process per invocation | Basic timing only | No | Cross-platform |
 | [BigCodeBench](https://github.com/bigcode-project/bigcodebench) | Code-generation tasks executed in a sandbox | No — local model inference is external | Not part of the benchmark | No | No | Cross-platform (Python) |
@@ -107,7 +107,7 @@ Run both services in containers while connecting to local Ollama, LM Studio, and
 docker compose up --build -d
 ```
 
-SQLite data persists across restarts in the `bench_data` Docker volume (`/app/backend/data`).
+SQLite data persists across restarts in the `bench_data` Docker volume (`/app/backend/data`). `backend/.env` is optional (`required: false`); copy `backend/.env.example` to `backend/.env` first if you want local dashboard login or an Unsloth Studio API key.
 
 ### Manual launch
 
