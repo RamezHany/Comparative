@@ -9,12 +9,12 @@
   <link rel="icon" type="image/png" sizes="512x512" href="favicon.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="description" content="Benchmark and compare local language models from Ollama and LM Studio on your own hardware. Deterministic suites, strict memory management, live telemetry, and CSV exports. Everything stays local.">
+  <meta name="description" content="Benchmark and compare local language models from Ollama, LM Studio, and Unsloth Studio on your own hardware. Deterministic suites, strict memory management, live telemetry, CSV exports, and AI Review packets. Everything stays local.">
   <link rel="canonical" href="https://ramezhany.github.io/ai-local-bench/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="AI Local Bench">
   <meta property="og:title" content="AI Local Bench — Local LLM &amp; System 1 Benchmark">
-  <meta property="og:description" content="Benchmark and compare local Ollama and LM Studio models on your own hardware with fixed suites, strict memory management, live telemetry, and CSV exports.">
+  <meta property="og:description" content="Benchmark and compare local Ollama, LM Studio, and Unsloth Studio models on your own hardware with fixed suites, strict memory management, live telemetry, CSV exports, and AI Review packets.">
   <meta property="og:url" content="https://ramezhany.github.io/ai-local-bench/">
   <meta property="og:image" content="https://ramezhany.github.io/ai-local-bench/og-image.png">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="AI Local Bench — sequential local LLM and System 1 benchmark dashboard">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AI Local Bench — Local LLM &amp; System 1 Benchmark">
-  <meta name="twitter:description" content="Reproducible local-model benchmarking for Ollama and LM Studio. Fixed tasks, one model at a time, live telemetry and CSV exports.">
+  <meta name="twitter:description" content="Reproducible local-model benchmarking for Ollama, LM Studio, and Unsloth Studio. Fixed tasks, one model at a time, live telemetry, CSV, and AI Review exports.">
   <meta name="twitter:image" content="https://ramezhany.github.io/ai-local-bench/og-image.png">
   <script type="application/ld+json">
   {
@@ -32,10 +32,10 @@
         "@type": "SoftwareApplication",
         "@id": "https://ramezhany.github.io/ai-local-bench/#software",
         "name": "AI Local Bench",
-        "description": "Local-only benchmark and comparison dashboard for Ollama, LM Studio and System 1 decision models.",
+        "description": "Local-only benchmark and comparison dashboard for Ollama, LM Studio, Unsloth Studio and System 1 decision models.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Windows, Linux, macOS",
-        "softwareVersion": "1.1.0",
+        "softwareVersion": "1.2.0",
         "license": "https://github.com/RamezHany/ai-local-bench/blob/master/LICENSE",
         "url": "https://ramezhany.github.io/ai-local-bench/",
         "sameAs": ["https://github.com/RamezHany/ai-local-bench"],
@@ -75,7 +75,7 @@
       {
         "@type": "Question",
         "name": "What is AI Local Bench?",
-        "acceptedAnswer": { "@type": "Answer", "text": "AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama and LM Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards and per-task traces." }
+        "acceptedAnswer": { "@type": "Answer", "text": "AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama, LM Studio, and Unsloth Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards, per-task traces, CSV exports, and AI Review packets." }
       },
       {
         "@type": "Question",
@@ -90,7 +90,7 @@
       {
         "@type": "Question",
         "name": "How does it keep two models out of memory at once?",
-        "acceptedAnswer": { "@type": "Answer", "text": "The runner unloads every model from Ollama and LM Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model." }
+        "acceptedAnswer": { "@type": "Answer", "text": "The runner unloads every resident model across Ollama, LM Studio, and Unsloth Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model." }
       },
       {
         "@type": "Question",
@@ -144,11 +144,11 @@
         <div class="hero-copy">
           <div class="eyebrow"><span class="pulse" aria-hidden="true"></span> Open source · Local only · GitHub Pages demo</div>
           <h1 id="hero-title">Know which local model<br><span class="accent-text">actually fits your machine.</span></h1>
-          <p class="hero-lede">AI Local Bench is an open-source local-model benchmark for developers and researchers comparing models they run themselves. It benchmarks language and System 1 decision models from Ollama and LM Studio on your own hardware, one model at a time, with the same fourteen deterministic tasks every time and results you can inspect down to a single score criterion.</p>
+          <p class="hero-lede">AI Local Bench is an open-source local-model benchmark for developers and researchers comparing models they run themselves. It benchmarks language and System 1 decision models from Ollama, LM Studio, and Unsloth Studio on your own hardware, one model at a time, with the same fourteen deterministic tasks every time and results you can inspect down to a single score criterion.</p>
 
           <div class="status-pills" role="group" aria-label="Project facts">
             <span class="pill"><span class="pill-dot green"></span>MIT License</span>
-            <span class="pill"><span class="pill-dot cyan"></span>Ollama &amp; LM Studio</span>
+            <span class="pill"><span class="pill-dot cyan"></span>Ollama · LM Studio · Unsloth</span>
             <span class="pill"><span class="pill-dot violet"></span>System 1 + System 2</span>
             <span class="pill"><span class="pill-dot amber"></span>100% Local</span>
           </div>
@@ -166,7 +166,7 @@
             </a>
           </div>
 
-          <p class="hero-footnote">Python 3.12+ · Next.js 16+ · FastAPI · SQLite · Ollama + LM Studio</p>
+          <p class="hero-footnote">Python 3.12+ · Next.js 16+ · FastAPI · SQLite · Docker · Ollama + LM Studio + Unsloth Studio</p>
         </div>
 
         <div class="hero-terminal" id="get-started">
@@ -514,7 +514,7 @@
             <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="5" rx="1" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="14" width="18" height="5" rx="1" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 7.5h.01M7.5 16.5h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></div>
             <span class="pillar-num">01</span>
             <h3>Strict Sequential Load/Unload Memory Lock</h3>
-            <p>Only one model runs at a time. Every model is unloaded from both Ollama and LM Studio before the next one loads, and the clean state is verified after each unload.</p>
+            <p>Only one model runs at a time. Every resident model is unloaded across Ollama, LM Studio, and Unsloth Studio before the next one loads, and the clean state is verified after each unload.</p>
           </article>
           <article class="pillar-card">
             <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 17l5-6 4 3 5-7 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
@@ -543,8 +543,8 @@
           <article class="pillar-card">
             <div class="pillar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
             <span class="pillar-num">06</span>
-            <h3>CSV Export</h3>
-            <p>Download one run's task results or the global leaderboard comparison as UTF-8 CSV, with the same stored scores and breakdowns the dashboard shows.</p>
+            <h3>CSV &amp; Frontier LLM AI Review Export</h3>
+            <p>Download run or leaderboard UTF-8 CSVs, or export a full AI Review Markdown prompt packet with hardware specs, verbatim prompts, timings, tool traces, and raw model answers.</p>
           </article>
         </div>
       </div>
@@ -564,7 +564,7 @@
         <div class="faq-list">
           <article class="faq-item">
             <h3>What is AI Local Bench?</h3>
-            <p>AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama and LM Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards and per-task traces.</p>
+            <p>AI Local Bench is a local-only benchmark and comparison dashboard for language models served by Ollama, LM Studio, and Unsloth Studio and for System 1 decision models. It runs fixed suites against live providers, stores the scores, and shows leaderboards, per-task traces, CSV exports, and AI Review packets.</p>
           </article>
           <article class="faq-item">
             <h3>Who is AI Local Bench for?</h3>
@@ -576,7 +576,7 @@
           </article>
           <article class="faq-item">
             <h3>How does it keep two models out of memory at once?</h3>
-            <p>The runner unloads every model from Ollama and LM Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model.</p>
+            <p>The runner unloads every resident model across Ollama, LM Studio, and Unsloth Studio, verifies that the lifecycle state is clean, loads exactly one model, runs its tasks, then unloads it again before moving to the next model.</p>
           </article>
           <article class="faq-item">
             <h3>How do I know whether a model fits my hardware?</h3>
@@ -618,11 +618,11 @@
               <tr>
                 <th scope="row"><a href="https://github.com/RamezHany/ai-local-bench">AI Local Bench</a></th>
                 <td>Fixed local LLM + System 1 suites, leaderboards and run traces</td>
-                <td>Yes — Ollama and LM Studio at run time</td>
+                <td>Yes — Ollama, LM Studio, and Unsloth Studio at run time</td>
                 <td>Yes — unload, verify clean, load one model</td>
                 <td>Yes — CPU, RAM and NVIDIA GPU per task</td>
                 <td>Yes — grounded in stored results</td>
-                <td>Windows, Linux, macOS</td>
+                <td>Windows, Linux, macOS, Docker</td>
               </tr>
               <tr>
                 <th scope="row"><a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a></th>
@@ -681,7 +681,7 @@
           <span class="brand-mark" aria-hidden="true"><img src="icon.png" alt="" width="32" height="32" /></span>
           <span class="brand-name">AI Local Bench<span class="brand-dot">.</span></span>
         </a>
-        <p>Local LLM benchmarking and comparison for Ollama and LM Studio. Everything runs locally.</p>
+        <p>Local LLM benchmarking and comparison for Ollama, LM Studio, and Unsloth Studio. Everything runs locally.</p>
         <span class="footer-local"><span class="pill-dot green"></span> 100% Local · No telemetry leaves your machine</span>
       </div>
       <div class="footer-col">

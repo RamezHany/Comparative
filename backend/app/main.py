@@ -36,7 +36,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="AI Local Bench API",
-    version="1.1.0",
+    version="1.2.0",
     description="Discovery, telemetry, and strict sequential lifecycle for local models.",
     lifespan=lifespan,
 )

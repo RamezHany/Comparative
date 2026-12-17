@@ -360,12 +360,13 @@ Builds the "When to Use Each Model" report.
 
 ### `backend/app/benchmarks/exporter.py`
 
-UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `WINNER_TAGS` lists the winner keys emitted as tags, including `best_3d_blender`.
+UTF-8 CSV and Frontier LLM AI Review Markdown exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `WINNER_TAGS` lists the winner keys emitted as tags, including `best_3d_blender`.
 
 | Function | Purpose |
 | --- | --- |
 | `export_run_csv(run, task_results, profiles=())` | One row per task result, including `when_to_use` and error fields. |
 | `export_leaderboard_csv(report)` | One row per leaderboard profile, including category scores, winner tags, and advice. |
+| `export_run_ai_review(run, task_results, report, *, hardware=None, telemetry_samples=())` | Forensic Markdown audit packet with host specs, verbatim prompts, timings, telemetry ranges, tool traces, score breakdowns, and raw outputs. |
 | `csv_field(value)` | Compact JSON serialization of nested values for one CSV cell. |
 
 ### `backend/app/api/routes.py`
@@ -392,6 +393,7 @@ UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `W
 | `GET` | `/api/benchmarks/runs/{run_id}/stream` | `stream_benchmark_run` | `text/event-stream`; 404 when missing. |
 | `POST` | `/api/benchmarks/runs/{run_id}/cancel` | `cancel_benchmark_run` | Cooperative cancellation. |
 | `GET` | `/api/benchmarks/runs/{run_id}/export.csv` | `export_benchmark_run_csv` | Attachment `benchmark-run-<run_id>.csv`. |
+| `GET` | `/api/benchmarks/runs/{run_id}/export-ai-review` | `export_benchmark_run_ai_review` | Markdown attachment `ai-review-run-<run_id>.md`. |
 | `GET` | `/api/benchmarks/leaderboard` | `benchmark_leaderboard` | Uses `load_latest_results()` and `build_report()`. |
 | `GET` | `/api/benchmarks/leaderboard/export.csv` | `export_leaderboard_csv_endpoint` | Attachment `benchmark-leaderboard.csv`. |
 
@@ -408,7 +410,7 @@ UTF-8 CSV exports. `RUN_HEADER` and `LEADERBOARD_HEADER` define column order; `W
 
 ### `backend/app/main.py`
 
-Creates `app = FastAPI(title="AI Local Bench API", version="1.1.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and allows methods `GET`, `POST`, `OPTIONS` and headers `Content-Type`, `Authorization`, `X-CSRF-Token`. Both `router` and `finder_router` are included.
+Creates `app = FastAPI(title="AI Local Bench API", version="1.2.0", ...)`. The `lifespan(_app)` hook calls `init_db()` and `db.mark_stale_running_runs_interrupted(...)` with the message `Run interrupted by server restart`. CORS middleware uses `settings.cors_origins` with credentials and allows methods `GET`, `POST`, `OPTIONS` and headers `Content-Type`, `Authorization`, `X-CSRF-Token`. Both `router` and `finder_router` are included.
 
 ---
 
@@ -443,6 +445,7 @@ Exported calls:
 | `cancelRun(runId)` | `POST /api/benchmarks/runs/{run_id}/cancel` |
 | `getLeaderboard()` | `GET /api/benchmarks/leaderboard` |
 | `getRunCsvUrl(runId)` / `getLeaderboardCsvUrl()` | The two `export.csv` endpoints |
+| `getRunAiReviewUrl(runId)` / `getRunAiReviewText(runId)` | `GET /api/benchmarks/runs/{run_id}/export-ai-review` |
 | `getAuthMe()` / `login(credentials)` / `logout()` | `/api/auth/me`, `/api/auth/login`, `/api/auth/logout` |
 | `getInstalledFit()` | `GET /api/finder/installed-fit` |
 | `searchModels(query, useCase, limit)` | `GET /api/finder/search` |

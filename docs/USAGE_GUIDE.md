@@ -131,6 +131,8 @@ To build the frontend and serve the production bundle instead:
 ./start.sh --prod
 ```
 
+If you prefer containers, run `docker compose up --build -d` from the repository root (`backend/.env` is optional; copy `backend/.env.example` to `backend/.env` first to enable login or configure `BENCH_UNSLOTH_API_KEY`).
+
 If you prefer two terminals, start the backend with:
 
 ```powershell
@@ -169,7 +171,9 @@ The finder never starts a run by itself and never guesses a model list.
 
 ## 6. Run a benchmark
 
-Open **Benchmark & Models**. The **Providers & Discovery** card shows whether Ollama and LM Studio are reachable and how many models were found. Use **Refresh Models** after installing a new model; tick **Include embeddings** if you also want to see embedding models (they are not benchmarked).
+Open **Benchmark & Models**. The **Providers & Discovery** card shows whether Ollama, LM Studio, and Unsloth Studio are reachable and how many models were found. Use **Refresh Models** after installing a new model; tick **Include embeddings** if you also want to see embedding models (they are not benchmarked).
+
+You can optionally enter a **Session name** (automatically stamped with your local date and time) and choose the **Runtime** (`Native Provider` or `Unsloth Studio`) before starting a run.
 
 The **Discovered Models** list supports search, provider filtering, and direct **Load** / **Unload** buttons. Loading a model always releases everything else first, so only one model occupies inference memory at a time.
 
@@ -209,16 +213,16 @@ These recommendations are derived from measured results, not written by hand. Af
 
 ### MCP tool traces
 
-Open **Run History & Inspector**, choose a run, and click **Inspect tasks** on a task row. The **Task Detail** drawer shows telemetry (TTFT, duration, load time, throughput, token counts, peak RAM/VRAM, average CPU/GPU), the **Score breakdown criteria**, the raw model output, and an **MCP / Multi-Tool call trace**. Each trace entry lists its turn, tool name, JSON arguments, and JSON result. This is the place to see whether the model called the expected tools, recovered from a schema hint, or invented figures. Tasks that do not require tools show no trace.
+Open **Run History & Inspector**, choose a run, and click **Inspect tasks** on a task row. The **Task Detail** drawer shows telemetry (TTFT, duration, load time, throughput, token counts, peak RAM/VRAM, average CPU/GPU), the **Score breakdown criteria**, the verbatim system and user prompts, the full raw model answer, and an **MCP / Multi-Tool call trace**. Each trace entry lists its turn, tool name, JSON arguments, and JSON result. This is the place to see whether the model called the expected tools, recovered from a schema hint, or invented figures. Tasks that do not require tools show no trace.
 
 The same drawer is reachable from a completed run's task results, and **View Report** jumps from a historical run straight to its advisor report.
 
-## 8. Export CSV reports
+## 8. Export CSV & Frontier LLM AI Review reports
 
 - In **Comparison & Advisor**, use **Export CSV** in the card header. It exports the global leaderboard when the global scope is selected, or the selected historical run when run scope is active.
-- In **Run History & Inspector**, each run row has a **CSV** link that exports that run's task results.
+- In **Run History & Inspector**, each run row has a **CSV** link for tabular results, plus **AI Review (.md)** and **Copy AI Review** actions to download or copy a forensic Markdown prompt packet (`ai-review-run-<run_id>.md`) containing hardware specs, verbatim prompts, timings, telemetry sample ranges, tool traces, score breakdowns, and raw outputs ready to audit in a frontier LLM.
 
-The exports are UTF-8 files named `benchmark-leaderboard.csv` and `benchmark-run-<run_id>.csv`. They include scores, pass flags, timings, token counts, peak memory, the advisor's `when_to_use` text, and winner tags. The underlying endpoints are `/api/benchmarks/leaderboard/export.csv` and `/api/benchmarks/runs/{run_id}/export.csv`.
+The CSV exports are UTF-8 files named `benchmark-leaderboard.csv` and `benchmark-run-<run_id>.csv`. They include scores, pass flags, timings, token counts, peak memory, the advisor's `when_to_use` text, and winner tags. The underlying endpoints are `/api/benchmarks/leaderboard/export.csv`, `/api/benchmarks/runs/{run_id}/export.csv`, and `/api/benchmarks/runs/{run_id}/export-ai-review`.
 
 ## 9. Troubleshooting
 
